@@ -1,8 +1,6 @@
 name: CMake Multi-Platform Build
 
 on:
-  push:
-    branches: [ "master" ]
   pull_request:
     branches: [ "master" ]
   workflow_dispatch:
@@ -97,6 +95,7 @@ jobs:
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
         -DBUILD_SHARED_LIBS=${{ matrix.shared_libs }}
         -DBUILD_TESTS=ON
+        -DBUILD_APP=OFF
         -DVCPKG_OVERLAY_PORTS=${{ github.workspace }}/registry/ports
         -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake
         -S brazier
@@ -238,6 +237,7 @@ jobs:
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
         -DBUILD_SHARED_LIBS=${{ matrix.shared_libs }}
         -DBUILD_TESTS=ON
+        -DBUILD_APP=OFF
         -DVCPKG_OVERLAY_PORTS=${{ github.workspace }}/registry/ports
         -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake
         -S brazier
@@ -389,6 +389,7 @@ jobs:
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
         -DBUILD_SHARED_LIBS=${{ matrix.shared_libs }}
         -DBUILD_TESTS=ON
+        -DBUILD_APP=OFF
         -DVCPKG_OVERLAY_PORTS=${{ github.workspace }}/registry/ports
         -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake
         -S brazier
@@ -470,3 +471,19 @@ jobs:
       working-directory: build
       run: ./brazier_tests --gtest_filter=-RoutingTest.*
       shell: bash
+
+  required-check-aggregator:
+    name: Required Check Aggregator 
+    needs: [linux, windows, macos] 
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check all required jobs passed
+        run: |
+          if [[ "${{ needs.linux.result }}" != "success" || \
+                "${{ needs.windows.result }}" != "success" || \
+                "${{ needs.macos.result }}" != "success" ]]; then
+            echo "One or more required jobs failed or were skipped."
+            exit 1
+          fi
+          echo "All required jobs passed."
