@@ -22,5 +22,4 @@
 
 using namespace brazier;
 
-void RouterRegisterer::init(boost::asio::io_context&) {
-}
+void RouterRegisterer::init(boost::asio::io_context&) {}
