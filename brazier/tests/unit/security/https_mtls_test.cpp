@@ -55,6 +55,19 @@ namespace {
     const std::string kClientCert = "certs/client.crt";
     const std::string kClientKey = "certs/client.key";
 
+    class TestController : public brazier::Controller {
+    public:
+        using Request = http::request<http::string_body>;
+        using Response = http::response<http::string_body>;
+
+        boost::asio::awaitable<void> show(const Request& req, Response& res, const Params& params) override {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "text/plain");
+            res.body() = "TestController show method called";
+            co_return;
+        }
+	};
+
     bool FileExists(const std::string& path) {
         std::ifstream f(path);
         return f.good();
@@ -148,6 +161,12 @@ protected:
             return; 
         }
 
+        brazier::Router router_;
+
+        auto test_controller = std::make_shared<TestController>();
+
+        R(router_, brazier::GET, "/test", test_controller, show);
+
         brazier::HttpsServer::TlsConfig tls;
         tls.cert_file = kServerCert;
         tls.key_file = kServerKey;
@@ -157,7 +176,7 @@ protected:
         tls.handshake_timeout = std::chrono::seconds(3);
 
         server_ = std::make_unique<brazier::HttpsServer>(
-            "127.0.0.1", kMtlsPort, tls);
+            "127.0.0.1", kMtlsPort, router_, tls);
 
         if (!server_->initialize()) {
             server_.reset();
