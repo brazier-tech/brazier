@@ -37,12 +37,12 @@ namespace brazier {
         using Response = http::response<http::string_body>;
         using Params = std::unordered_map<std::string, std::string>;
 
-        static std::unordered_map<http::verb, std::vector<Route>>& get_routes();
+        std::unordered_map<http::verb, std::vector<Route>> routes_;
 
     public:
-        static void add(http::verb method, const std::string& path,
+        void add(http::verb method, const std::string& path,
             std::function<boost::asio::awaitable<void>(const Request&, Response&, const Params&)> handler);
 
-        static boost::asio::awaitable<void> handle_request(const Request& req, Response& res);
+        boost::asio::awaitable<void> handle_request(const Request& req, Response& res);
     };
 }

@@ -116,6 +116,7 @@ namespace brazier {
 
         unsigned short port_;
         std::string    host_;
+        Router         router_;
 
         std::vector<std::thread> threads_;
 
@@ -144,6 +145,9 @@ namespace brazier {
     public:
         HttpsServer(const std::string& host, unsigned short port);
         HttpsServer(const std::string& host, unsigned short port,
+            const TlsConfig& tls);
+        HttpsServer(const std::string& host, unsigned short port, Router routes);
+        HttpsServer(const std::string& host, unsigned short port, Router routes,
             const TlsConfig& tls);
 
         void setTlsConfig(const TlsConfig& tls);

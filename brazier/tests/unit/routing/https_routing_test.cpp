@@ -59,8 +59,6 @@ namespace {
 
     constexpr int kClientTimeoutSec = 10;
 
-    constexpr int kRouteRegistrationDelayMs = 200;
-
 }
 
 class TestController : public brazier::Controller {
@@ -91,6 +89,17 @@ public:
         co_return;
     }
 };
+
+brazier::Router BuildHttpsRoutingTestRouter() {
+    brazier::Router router;
+    auto test_controller = std::make_shared<TestController>();
+
+    R(router, GET, "/test", test_controller, show);
+    R(router, GET, "/test/json", test_controller, json_response);
+    R(router, POST, "/test/echo", test_controller, echo_post);
+
+    return router;
+}
 
 template <typename AsyncOp>
 auto RunAsync(AsyncOp&& op) {
@@ -174,17 +183,6 @@ bool TryConnectWithTlsVersion(int version) {
 
 class HttpsRoutingTest : public ::testing::Test {
 protected:
-    static void SetUpTestSuite() {
-        auto test_controller = std::make_shared<TestController>();
-
-        R(GET, "/test", test_controller, show);
-        R(GET, "/test/json", test_controller, json_response);
-        R(POST, "/test/echo", test_controller, echo_post);
-
-        std::this_thread::sleep_for(
-            std::chrono::milliseconds(kRouteRegistrationDelayMs));
-    }
-
     void SetUp() override {
         if (!kStartHttpsServer || !IsHttpsServerReady()) {
             GTEST_SKIP() << "HTTPS server is not running on "

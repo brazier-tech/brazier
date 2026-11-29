@@ -58,6 +58,7 @@ namespace brazier {
         tcp::acceptor acceptor_;
         unsigned short port_;
         std::string host_;
+        Router router_;
         std::vector<std::thread> threads_;
         std::unique_ptr<net::executor_work_guard<net::io_context::executor_type>> work_guard_;
 
@@ -69,6 +70,7 @@ namespace brazier {
 
     public:
         Server(const std::string& host, unsigned short port);
+        Server(const std::string& host, unsigned short port, Router routes);
 
         bool initialize();
 

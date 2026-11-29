@@ -27,6 +27,13 @@ brazier::Server::Server(const std::string& host, unsigned short port)
     work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
 }
 
+brazier::Server::Server(const std::string& host, unsigned short port, Router routes)
+    : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port))
+    , port_(port), host_(host), router_(std::move(routes)) {
+    acceptor_.set_option(tcp::acceptor::reuse_address(true));
+    work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
+}
+
 bool brazier::Server::initialize() {
     try {
         Logger::init("debug.log");
@@ -188,7 +195,7 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
             res.set(http::field::connection, keep_alive ? "keep-alive" : "close");
             res.set(http::field::server, "brazier");
 
-            co_await Router::handle_request(req, res);
+            co_await router_.handle_request(req, res);
 
             if (res.body().empty() && res.count(http::field::content_length) == 0) {
                 res.content_length(0);

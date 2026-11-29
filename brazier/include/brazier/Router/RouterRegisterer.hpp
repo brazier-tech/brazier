@@ -36,13 +36,13 @@ namespace brazier {
         static void init(boost::asio::io_context& io);
     };
 
-    #define R(method, path, controller, handler) \
-            Router::add(method, path, [controller](const Request& req, Response& res, const Params& params) -> boost::asio::awaitable<void> { \
+    #define R(router, method, path, controller, handler) \
+            router.add(method, path, [controller](const Request& req, Response& res, const Params& params) -> boost::asio::awaitable<void> { \
                 co_await controller->handler(req, res, params); \
             })
 
-    #define CORS(path, controller) \
-            Router::add(OPTIONS, path, [controller](const Request& req, Response& res, const Params& params) -> boost::asio::awaitable<void> { \
+    #define CORS(router, path, controller) \
+            router.add(OPTIONS, path, [controller](const Request& req, Response& res, const Params& params) -> boost::asio::awaitable<void> { \
                 controller->setCors(req, res); \
                 co_return; \
             })
