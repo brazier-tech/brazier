@@ -1,5 +1,6 @@
 #include "brazier/Platform/SystemInfo.hpp"
 
+#include <thread>
 #include <windows.h>
 
 namespace brazier::platform {
