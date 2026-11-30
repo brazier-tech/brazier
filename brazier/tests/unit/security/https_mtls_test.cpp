@@ -44,7 +44,7 @@ namespace net = boost::asio;
 namespace ssl = net::ssl;
 using tcp = net::ip::tcp;
 
-namespace {
+using namespace brazier;
 
     constexpr unsigned short kMtlsPort = 9443;
     constexpr int kSocketTimeoutSec = 5;
@@ -135,8 +135,6 @@ namespace {
             }
         }
     };
-
-} 
 
 class HttpsMtlsTest : public ::testing::Test {
 protected:

@@ -115,17 +115,19 @@ target_compile_definitions(brazier_core_objects PUBLIC
     BOOST_ASIO_HAS_STD_COROUTINE
 )
 
-target_precompile_headers(brazier_core_objects PRIVATE
-    <boost/asio.hpp>
-    <boost/beast.hpp>
-    <fmt/format.h>
-    <nlohmann/json.hpp>
-    <openssl/ssl.h>
-    <coroutine>
-    <string>
-    <vector>
-    <memory>
-)
+if(NOT (BUILD_SHARED_LIBS AND MSVC))
+    target_precompile_headers(brazier_core_objects PRIVATE
+        <boost/asio.hpp>
+        <boost/beast.hpp>
+        <fmt/format.h>
+        <nlohmann/json.hpp>
+        <openssl/ssl.h>
+        <coroutine>
+        <string>
+        <vector>
+        <memory>
+    )
+endif()
 
 add_library(brazier_core $<TARGET_OBJECTS:brazier_core_objects>)
 
