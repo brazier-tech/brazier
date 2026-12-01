@@ -34,12 +34,20 @@ namespace brazier {
         std::string driverName_;
 
     public:
-        Filesystem();
-        explicit Filesystem(const std::string& name);
+        /**
+         * @brief Select the default driver from a registry.
+         * @param storage Registry containing the selected driver.
+         * @throws std::runtime_error If no default driver is registered.
+         */
+        explicit Filesystem(const StorageManager& storage);
+        /**
+         * @brief Select a named driver from a registry.
+         * @param storage Registry containing the selected driver.
+         * @param name Name registered for the driver.
+         * @throws std::runtime_error If the driver name is unknown.
+         */
+        Filesystem(const StorageManager& storage, const std::string& name);
         explicit Filesystem(std::shared_ptr<BaseDriver> driver);
-
-        static Filesystem driver(const std::string& name);
-        static bool hasDriver(const std::string& name);
 
         std::string getDriverName() const;
         std::string getDriverType() const;

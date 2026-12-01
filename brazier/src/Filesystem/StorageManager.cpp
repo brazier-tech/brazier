@@ -22,11 +22,6 @@
 
 using namespace brazier;
 
-StorageManager& StorageManager::getInstance() {
-	static StorageManager instance;
-	return instance;
-}
-
 void StorageManager::registerDriver(const std::string& name, std::shared_ptr<BaseDriver> driver) {
 	drivers_[name] = driver;
 }

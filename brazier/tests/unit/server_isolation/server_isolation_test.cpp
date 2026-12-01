@@ -75,3 +75,42 @@ TEST_F(ConfigFileTest, SuppliedDriverLoadsConfigRelativeToItsRoot) {
     const brazier::ConfigManager config("config.json", driver);
     EXPECT_EQ(config.get("name", ""), "custom");
 }
+
+class ServerStorageTest : public TestBase {
+protected:
+    const std::filesystem::path root = createTempDir();
+    void TearDown() override { std::filesystem::remove_all(root); }
+};
+
+TEST_F(ServerStorageTest, SameDriverNameUsesDifferentDirectories) {
+    brazier::ConfigManager first("config_test.json"), second("config_test.json");
+    first.set("filesystem.drivers.local.root", (root / "one").string());
+    second.set("filesystem.drivers.local.root", (root / "two").string());
+    first.set<std::string>("filesystem.default", "local");
+    second.set<std::string>("filesystem.default", "local");
+
+    brazier::Server a(first, "127.0.0.1", 0), b(second, "127.0.0.1", 0);
+    ASSERT_TRUE(a.initialize());
+    ASSERT_TRUE(b.initialize());
+    brazier::Filesystem left(a.storage()), right(b.storage());
+    left.put("test.txt", "one");
+    right.put("test.txt", "two");
+    EXPECT_EQ(left.get("test.txt"), "one");
+    EXPECT_EQ(right.get("test.txt"), "two");
+}
+
+TEST_F(ServerStorageTest, HttpsServersKeepTheirDefaultDriversSeparate) {
+    brazier::ConfigManager first("config_test.json"), second("config_test.json");
+    first.set("filesystem.drivers.local.root", (root / "one").string());
+    second.set("filesystem.drivers.local.root", (root / "two").string());
+
+    brazier::HttpsServer a(first, "127.0.0.1", 0), b(second, "127.0.0.1", 0);
+    ASSERT_TRUE(a.initialize());
+    ASSERT_TRUE(b.initialize());
+    brazier::Filesystem left(a.storage()), right(b.storage());
+    left.put("test.txt", "one");
+    right.put("test.txt", "two");
+    EXPECT_EQ(left.get("test.txt"), "one");
+    EXPECT_EQ(right.get("test.txt"), "two");
+    EXPECT_NE(a.storage().getDefaultDriver(), b.storage().getDefaultDriver());
+}

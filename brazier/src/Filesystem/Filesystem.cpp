@@ -20,8 +20,8 @@
 
 #include "../../include/brazier/Filesystem/Filesystem.hpp"
 
-brazier::Filesystem::Filesystem()
-	: driver_(StorageManager::getInstance().getDefaultDriver())
+brazier::Filesystem::Filesystem(const StorageManager& storage)
+	: driver_(storage.getDefaultDriver())
 	, driverName_("default")
 {
 	if (!driver_) {
@@ -29,8 +29,8 @@ brazier::Filesystem::Filesystem()
 	}
 }
 
-brazier::Filesystem::Filesystem(const std::string& name)
-    : driver_(StorageManager::getInstance().getDriver(name))
+brazier::Filesystem::Filesystem(const StorageManager& storage, const std::string& name)
+    : driver_(storage.getDriver(name))
     , driverName_(name)
 {
     if (!driver_) {
@@ -45,14 +45,6 @@ brazier::Filesystem::Filesystem(std::shared_ptr<BaseDriver> driver)
     if (!driver_) {
         throw std::runtime_error("Driver is null");
     }
-}
-
-brazier::Filesystem brazier::Filesystem::driver(const std::string& name) {
-	return brazier::Filesystem(name);
-}
-
-bool brazier::Filesystem::hasDriver(const std::string& name) {
-    return brazier::StorageManager::getInstance().hasDriver(name);
 }
 
 std::string brazier::Filesystem::getDriverName() const {

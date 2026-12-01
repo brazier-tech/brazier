@@ -45,12 +45,13 @@ bool brazier::Server::initialize() {
             driver->setRootPath(cfg.value("root", "./"));
             driver->initAsync();
 
-            StorageManager::getInstance().registerDriver(name, driver);
+            storage_.registerDriver(name, driver);
         }
 
-        std::string def = config_.getNested<std::string>("filesystem.default", "local");
-        if (StorageManager::getInstance().hasDriver(def)) {
-            StorageManager::getInstance().setDefaultDriver(def);
+        const auto def = config_.get("filesystem.default",
+            config_.get("filesystem.drivers.default", "local"));
+        if (storage_.hasDriver(def)) {
+            storage_.setDefaultDriver(def);
         }
 
         initializeConnections();

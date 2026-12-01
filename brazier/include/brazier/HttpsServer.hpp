@@ -91,6 +91,7 @@ namespace brazier {
 
     private:
         const ConfigManager& config_;
+        StorageManager storage_;
         std::chrono::seconds keep_alive_timeout_{ 60 };
 
         int max_body_size_ = 1024 * 1024;
@@ -170,6 +171,12 @@ namespace brazier {
 
         bool reloadTls();
         bool reloadTls(const TlsConfig& new_tls);
+
+        /**
+         * @brief Access this server's filesystem driver registry.
+         * @return Registry populated during initialization, valid while this server lives.
+         */
+        const StorageManager& storage() const { return storage_; }
 
         bool initialize();
 

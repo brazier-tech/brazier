@@ -90,9 +90,6 @@ namespace brazier {
          */
         ConfigManager(const std::string& configFilePath, std::shared_ptr<BaseDriver> driver);
 
-        /// Select an existing filesystem driver by name.
-        ConfigManager(const std::string& configFilePath, const std::string& driverName);
-
         ~ConfigManager() = default;
 
         void load();

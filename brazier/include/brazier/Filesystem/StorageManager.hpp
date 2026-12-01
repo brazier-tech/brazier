@@ -30,15 +30,13 @@ namespace brazier {
 
     class StorageManager {
     private:
-        StorageManager() = default;
-        ~StorageManager() = default;
-
         std::unordered_map<std::string, std::shared_ptr<BaseDriver>> drivers_;
         std::string defaultDriverName_;
         mutable std::mutex mutex_;
 
     public:
-        static StorageManager& getInstance();
+        /** @brief Create an empty driver registry for one server. */
+        StorageManager() = default;
 
         void registerDriver(const std::string& name, std::shared_ptr<BaseDriver> driver);
         void unregisterDriver(const std::string& name);

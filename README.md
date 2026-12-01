@@ -511,6 +511,11 @@ int main() {
 `HttpsServer` reads its endpoint and TLS settings from the supplied configuration.
 To run another server with different settings, construct a second configuration and pass it to that server.
 
+After initialization, `brazier::Filesystem files(server.storage())` uses the server's
+default driver. For a named driver, use `brazier::Filesystem files(server.storage(), "local")`.
+Replace process-wide driver lookups with `server.storage().getDriver(name)`. The returned
+driver can also be passed to `ConfigManager(path, driver)` to read a config through that driver.
+
 ### Overriding TLS programmatically
 
 When the certificate path is only known at runtime, or you're running

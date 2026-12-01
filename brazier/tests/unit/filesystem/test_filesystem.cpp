@@ -34,29 +34,22 @@ protected:
         driver_ = std::make_shared<brazier::FileDriver>();
         driver_->setRootPath(tempRoot_.string());
         driver_->initAsync(2);
-        auto& mgr = brazier::StorageManager::getInstance();
-        for (const auto& name : mgr.getDriverNames()) {
-            mgr.unregisterDriver(name);
-        }
         mgr.registerDriver("test_driver", driver_);
         mgr.setDefaultDriver("test_driver");
     }
 
     void TearDown() override {
         fs::remove_all(tempRoot_);
-        auto& mgr = brazier::StorageManager::getInstance();
-        for (const auto& name : mgr.getDriverNames()) {
-            mgr.unregisterDriver(name);
-        }
         driver_.reset();
     }
 
+    brazier::StorageManager mgr;
     fs::path tempRoot_;
     std::shared_ptr<brazier::FileDriver> driver_;
 };
 
 TEST_F(FilesystemTest, DefaultConstructor) {
-    brazier::Filesystem fs;
+    brazier::Filesystem fs(mgr);
     EXPECT_EQ(fs.getDriverName(), "default");
     EXPECT_EQ(fs.getDriverType(), "Filesystem");
     fs.put("test.txt", "hello");
@@ -64,7 +57,7 @@ TEST_F(FilesystemTest, DefaultConstructor) {
 }
 
 TEST_F(FilesystemTest, ConstructorWithName) {
-    brazier::Filesystem fs("test_driver");
+    brazier::Filesystem fs(mgr, "test_driver");
     EXPECT_EQ(fs.getDriverName(), "test_driver");
     fs.put("named.txt", "content");
     EXPECT_TRUE(driver_->exists("named.txt"));
@@ -81,20 +74,19 @@ TEST_F(FilesystemTest, ConstructorWithDriver) {
     fs::remove_all(customRoot);
 }
 
-TEST_F(FilesystemTest, StaticDriverFactory) {
-    auto fs = brazier::Filesystem::driver("test_driver");
-    EXPECT_EQ(fs.getDriverName(), "test_driver");
-    fs.put("factory.txt", "test");
-    EXPECT_TRUE(driver_->exists("factory.txt"));
+TEST_F(FilesystemTest, RegistryHasDriver) {
+    EXPECT_TRUE(mgr.hasDriver("test_driver"));
+    EXPECT_FALSE(mgr.hasDriver("non_existent"));
 }
 
-TEST_F(FilesystemTest, StaticHasDriver) {
-    EXPECT_TRUE(brazier::Filesystem::hasDriver("test_driver"));
-    EXPECT_FALSE(brazier::Filesystem::hasDriver("non_existent"));
+TEST_F(FilesystemTest, MissingNameIsLookedUpOnlyInTheSuppliedRegistry) {
+    brazier::StorageManager other;
+    EXPECT_THROW(brazier::Filesystem(other, "test_driver"), std::runtime_error);
+    EXPECT_NO_THROW(brazier::Filesystem(mgr, "test_driver"));
 }
 
 TEST_F(FilesystemTest, MethodsDelegate) {
-    brazier::Filesystem fs("test_driver");
+    brazier::Filesystem fs(mgr, "test_driver");
     fs.put("delegate.txt", "delegated");
     EXPECT_TRUE(driver_->exists("delegate.txt"));
     EXPECT_EQ(fs.get("delegate.txt"), "delegated");
@@ -112,7 +104,7 @@ TEST_F(FilesystemTest, MethodsDelegate) {
 }
 
 TEST_F(FilesystemTest, AsyncMethods) {
-    brazier::Filesystem fs("test_driver");
+    brazier::Filesystem fs(mgr, "test_driver");
     const std::string path = "async_fs.txt";
     const std::string content = "async fs";
     runAsyncVoid(fs.putAsync(path, content));
@@ -125,19 +117,18 @@ TEST_F(FilesystemTest, AsyncMethods) {
 }
 
 TEST_F(FilesystemTest, ConstructorDefaultNoDriverThrows) {
-    auto& mgr = brazier::StorageManager::getInstance();
     for (const auto& name : mgr.getDriverNames()) {
         mgr.unregisterDriver(name);
     }
-    EXPECT_THROW(brazier::Filesystem fs, std::runtime_error);
+    EXPECT_THROW(brazier::Filesystem fs(mgr), std::runtime_error);
 }
 
 TEST_F(FilesystemTest, ConstructorWithNameNotFoundThrows) {
-    EXPECT_THROW(brazier::Filesystem fs("unknown_driver"), std::runtime_error);
+    EXPECT_THROW(brazier::Filesystem fs(mgr, "unknown_driver"), std::runtime_error);
 }
 
 TEST_F(FilesystemTest, GetDriverReturnsNonNull) {
-    brazier::Filesystem fs("test_driver");
+    brazier::Filesystem fs(mgr, "test_driver");
     auto driver = fs.getDriver();
     EXPECT_NE(driver, nullptr);
     EXPECT_EQ(driver, driver_);

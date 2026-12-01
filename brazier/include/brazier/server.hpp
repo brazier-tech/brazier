@@ -55,6 +55,7 @@ namespace brazier {
     class Server {
     private:
         const ConfigManager& config_;
+        StorageManager storage_;
         net::io_context io_;
         tcp::acceptor acceptor_;
         unsigned short port_;
@@ -83,6 +84,12 @@ namespace brazier {
          * @throws boost::system::system_error If the endpoint cannot be bound.
          */
         Server(const ConfigManager& config, const std::string& host, unsigned short port);
+
+        /**
+         * @brief Access this server's filesystem driver registry.
+         * @return Registry populated during initialization, valid while this server lives.
+         */
+        const StorageManager& storage() const { return storage_; }
 
         bool initialize();
 

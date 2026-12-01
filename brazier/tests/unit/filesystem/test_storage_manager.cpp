@@ -25,23 +25,10 @@
 
 class StorageManagerTest : public ::testing::Test {
 protected:
-    void SetUp() override {
-        auto& mgr = brazier::StorageManager::getInstance();
-        for (const auto& name : mgr.getDriverNames()) {
-            mgr.unregisterDriver(name);
-        }
-    }
-
-    void TearDown() override {
-        auto& mgr = brazier::StorageManager::getInstance();
-        for (const auto& name : mgr.getDriverNames()) {
-            mgr.unregisterDriver(name);
-        }
-    }
+    brazier::StorageManager mgr;
 };
 
 TEST_F(StorageManagerTest, RegisterAndGetDriver) {
-    auto& mgr = brazier::StorageManager::getInstance();
     auto driver = std::make_shared<brazier::FileDriver>();
     const std::string name = "test_driver";
     mgr.registerDriver(name, driver);
@@ -51,12 +38,10 @@ TEST_F(StorageManagerTest, RegisterAndGetDriver) {
 }
 
 TEST_F(StorageManagerTest, GetNonExistentThrows) {
-    auto& mgr = brazier::StorageManager::getInstance();
     EXPECT_THROW(mgr.getDriver("non_existent"), std::runtime_error);
 }
 
 TEST_F(StorageManagerTest, UnregisterDriver) {
-    auto& mgr = brazier::StorageManager::getInstance();
     auto driver = std::make_shared<brazier::FileDriver>();
     const std::string name = "to_unregister";
     mgr.registerDriver(name, driver);
@@ -67,7 +52,6 @@ TEST_F(StorageManagerTest, UnregisterDriver) {
 }
 
 TEST_F(StorageManagerTest, SetDefaultDriver) {
-    auto& mgr = brazier::StorageManager::getInstance();
     auto driver = std::make_shared<brazier::FileDriver>();
     const std::string name = "default_driver";
     mgr.registerDriver(name, driver);
@@ -77,12 +61,10 @@ TEST_F(StorageManagerTest, SetDefaultDriver) {
 }
 
 TEST_F(StorageManagerTest, SetDefaultNonExistentThrows) {
-    auto& mgr = brazier::StorageManager::getInstance();
     EXPECT_THROW(mgr.setDefaultDriver("missing"), std::runtime_error);
 }
 
 TEST_F(StorageManagerTest, GetDefaultWhenNotSetThrows) {
-    auto& mgr = brazier::StorageManager::getInstance();
     for (const auto& name : mgr.getDriverNames()) {
         mgr.unregisterDriver(name);
     }
@@ -90,7 +72,6 @@ TEST_F(StorageManagerTest, GetDefaultWhenNotSetThrows) {
 }
 
 TEST_F(StorageManagerTest, GetDriverNames) {
-    auto& mgr = brazier::StorageManager::getInstance();
     auto d1 = std::make_shared<brazier::FileDriver>();
     auto d2 = std::make_shared<brazier::FileDriver>();
     mgr.registerDriver("one", d1);
@@ -102,7 +83,6 @@ TEST_F(StorageManagerTest, GetDriverNames) {
 }
 
 TEST_F(StorageManagerTest, RegisterOverwritesExisting) {
-    auto& mgr = brazier::StorageManager::getInstance();
     auto d1 = std::make_shared<brazier::FileDriver>();
     auto d2 = std::make_shared<brazier::FileDriver>();
     mgr.registerDriver("same", d1);
@@ -112,8 +92,23 @@ TEST_F(StorageManagerTest, RegisterOverwritesExisting) {
 }
 
 TEST_F(StorageManagerTest, UnregisterNonExistentDoesNothing) {
-    auto& mgr = brazier::StorageManager::getInstance();
     EXPECT_FALSE(mgr.hasDriver("missing"));
     EXPECT_NO_THROW(mgr.unregisterDriver("missing"));
     EXPECT_FALSE(mgr.hasDriver("missing"));
+}
+TEST_F(StorageManagerTest, UnregisteringADriverDoesNotAffectAnotherRegistry) {
+    brazier::StorageManager other;
+    auto first = std::make_shared<brazier::FileDriver>();
+    auto second = std::make_shared<brazier::FileDriver>();
+    mgr.registerDriver("local", first);
+    other.registerDriver("local", second);
+    mgr.setDefaultDriver("local");
+    other.setDefaultDriver("local");
+
+    EXPECT_EQ(mgr.getDefaultDriver(), first);
+    EXPECT_EQ(other.getDefaultDriver(), second);
+    mgr.unregisterDriver("local");
+    EXPECT_FALSE(mgr.hasDriver("local"));
+    EXPECT_EQ(other.getDriver("local"), second);
+    EXPECT_EQ(other.getDefaultDriver(), second);
 }

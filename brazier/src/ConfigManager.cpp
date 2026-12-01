@@ -91,17 +91,6 @@ namespace brazier {
         }
     }
 
-    ConfigManager::ConfigManager(const std::string& configFilePath,
-        const std::string& driverName) : configFilePath_(configFilePath) {
-        try {
-            Filesystem fs = Filesystem::driver(driverName);
-            driver_ = fs.getDriver();
-        }
-        catch (std::exception& e) {
-            throw std::runtime_error("Failed to initialize ConfigManager with driver '" + driverName + "': " + e.what());
-        }
-    }
-
     void ConfigManager::load() {
         if (!driver_) {
             throw std::runtime_error("Driver is not initialized");
