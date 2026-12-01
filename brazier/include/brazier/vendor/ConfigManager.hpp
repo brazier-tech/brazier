@@ -61,7 +61,7 @@ namespace brazier {
         }
 
         template<typename T>
-        T fromString(const std::string& str) {
+        T fromString(const std::string& str) const {
             if constexpr (std::is_same_v<T, std::string>) {
                 return str;
             }
@@ -76,19 +76,36 @@ namespace brazier {
         json unflattenMap(const std::unordered_map<std::string, std::string>& map) const;
 
     public:
-        ConfigManager(const std::string& configFilePath = "config.json",
-            std::shared_ptr<BaseDriver> driver = nullptr);
+        /**
+         * @brief Load a local JSON configuration, starting empty if the file is absent.
+         * @param configFilePath Absolute or relative path to the configuration file.
+         * @throws std::runtime_error If an existing configuration cannot be read or parsed.
+         */
+        explicit ConfigManager(const std::string& configFilePath = "config.json");
+        /**
+         * @brief Load configuration through a supplied storage driver.
+         * @param configFilePath Path relative to the driver's root.
+         * @param driver Driver used for reading and saving the configuration.
+         * @throws std::runtime_error If an existing configuration cannot be read or parsed.
+         */
+        ConfigManager(const std::string& configFilePath, std::shared_ptr<BaseDriver> driver);
 
-        ConfigManager(const std::string& configFilePath = "config.json",
-            const std::string& driverName = "local");
+        /// Select an existing filesystem driver by name.
+        ConfigManager(const std::string& configFilePath, const std::string& driverName);
 
         ~ConfigManager() = default;
 
         void load();
         void save();
 
+        /**
+         * @brief Read a setting, falling back when it is absent or incompatible.
+         * @param key Setting name, including any dot-separated path.
+         * @param defaultValue Value returned when the setting cannot be read.
+         * @return The setting converted to T, or defaultValue.
+         */
         template<typename T>
-        T get(const std::string& key, const T& defaultValue = T{}) {
+        T get(const std::string& key, const T& defaultValue = T{}) const {
             std::lock_guard<std::mutex> lock(mutex_);
             auto it = config_.find(key);
             if (it != config_.end()) {
@@ -103,12 +120,24 @@ namespace brazier {
             return defaultValue;
         }
 
-        std::string get(const std::string key, const char* defaultValue) {
+        /**
+         * @brief Read a string setting with a C-string fallback.
+         * @param key Setting name.
+         * @param defaultValue Value returned when the setting cannot be read.
+         * @return The stored string or defaultValue.
+         */
+        std::string get(const std::string key, const char* defaultValue) const {
             return get<std::string>(key, std::string(defaultValue));
         }
 
+        /**
+         * @brief Read a string setting with a string literal fallback.
+         * @param key Setting name.
+         * @param defaultValue Value returned when the setting cannot be read.
+         * @return The stored string or defaultValue.
+         */
         template<int N>
-        std::string get(const std::string key, const char (&defaultValue)[N]) {
+        std::string get(const std::string key, const char (&defaultValue)[N]) const {
             return get<std::string>(key, std::string(defaultValue, N - 1));
         }
 
@@ -138,8 +167,14 @@ namespace brazier {
 
         json getJson(const std::string& key) const;
 
+        /**
+         * @brief Read a nested setting or reconstruct an object from its children.
+         * @param path Dot-separated setting path.
+         * @param defaultValue Value returned when the setting cannot be read.
+         * @return The setting converted to T, or defaultValue.
+         */
         template<typename T>
-        T getNested(const std::string& path, const T& defaultValue = T{});
+        T getNested(const std::string& path, const T& defaultValue = T{}) const;
 
         template<typename T>
         void setNested(const std::string& path, const T& value);
@@ -148,7 +183,5 @@ namespace brazier {
         bool removeNested(const std::string& path);
         std::vector<std::string> getKeysWithPrefix(const std::string& prefix) const;
 
-        static void initGlobal(const std::string& filepath = "config.json");
-        static ConfigManager& getGlobal();
     };
 }

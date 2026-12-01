@@ -61,19 +61,19 @@ namespace {
 int main(int argc, char** argv) {
     try {
         testing::InitGoogleTest(&argc, argv);
-        brazier::ConfigManager::initGlobal("config_test.json");
-        brazier::ConfigManager::getGlobal().setAutoSave(false);
+        brazier::ConfigManager config("config_test.json");
+        config.setAutoSave(false);
 
         host_global = normalizeHost(
-            brazier::ConfigManager::getGlobal().get("server.host", std::string("127.0.0.1")));
-        port_global = brazier::ConfigManager::getGlobal().get<int>("server.port", 3502);
+            config.get("server.host", std::string("127.0.0.1")));
+        port_global = config.get<int>("server.port", 3502);
 
         https_host_global = normalizeHost(
-            brazier::ConfigManager::getGlobal().get("https_server.host", std::string("127.0.0.1")));
-        https_port_global = brazier::ConfigManager::getGlobal().get<int>("https_server.port", 8443);
+            config.get("https_server.host", std::string("127.0.0.1")));
+        https_port_global = config.get<int>("https_server.port", 8443);
 
         if (kStartHttpServer) {
-            g_test_server = std::make_shared<brazier::Server>(host_global, port_global);
+            g_test_server = std::make_shared<brazier::Server>(config, host_global, port_global);
             g_server_thread = std::thread([]() {
                 try {
                     if (!g_test_server->initialize()) {
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
 
         if (kStartHttpsServer) {
             g_test_https_server = std::make_shared<brazier::HttpsServer>(
-                https_host_global, https_port_global);
+                config, https_host_global, https_port_global);
             g_https_server_thread = std::thread([]() {
                 try {
                     if (!g_test_https_server->initialize()) {
@@ -125,6 +125,8 @@ int main(int argc, char** argv) {
         if (g_test_https_server) g_test_https_server->stop();
         if (g_server_thread.joinable())       g_server_thread.join();
         if (g_https_server_thread.joinable()) g_https_server_thread.join();
+        g_test_server.reset();
+        g_test_https_server.reset();
 
         return result;
     }

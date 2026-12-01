@@ -90,6 +90,7 @@ namespace brazier {
         };
 
     private:
+        const ConfigManager& config_;
         std::chrono::seconds keep_alive_timeout_{ 60 };
 
         int max_body_size_ = 1024 * 1024;
@@ -142,8 +143,27 @@ namespace brazier {
         std::string static_headers_;
 
     public:
-        HttpsServer(const std::string& host, unsigned short port);
-        HttpsServer(const std::string& host, unsigned short port,
+        /**
+         * @brief Construct an HTTPS server using https_server.host and https_server.port.
+         * @param config Configuration that must outlive this server.
+         */
+        explicit HttpsServer(const ConfigManager& config);
+        /**
+         * @brief Construct an HTTPS server with an explicit listening endpoint.
+         * @param config Configuration that must outlive this server.
+         * @param host Local address to bind during initialization.
+         * @param port Listening port, or zero to let the OS choose one.
+         */
+        HttpsServer(const ConfigManager& config, const std::string& host, unsigned short port);
+
+        /**
+         * @brief Construct an HTTPS server with explicit endpoint and TLS settings.
+         * @param config Configuration for other settings that must outlive this server.
+         * @param host Local address to bind during initialization.
+         * @param port Listening port, or zero to let the OS choose one.
+         * @param tls TLS settings used during initialization.
+         */
+        HttpsServer(const ConfigManager& config, const std::string& host, unsigned short port,
             const TlsConfig& tls);
 
         void setTlsConfig(const TlsConfig& tls);
@@ -166,8 +186,8 @@ namespace brazier {
     private:
         void initializeConnections();
 
-        void load_common_config_from_global();
-        void load_tls_config_from_global();
+        void load_common_config();
+        void load_tls_config();
         void load_limits_from_config();
 
         void configure_tls();

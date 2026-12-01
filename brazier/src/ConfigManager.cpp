@@ -19,13 +19,10 @@
  */
 
 #include "../include/brazier/vendor/ConfigManager.hpp"
+#include <filesystem>
 #include <sstream>
 
 namespace brazier {
-
-    namespace {
-        std::unique_ptr<brazier::ConfigManager> g_global_config = nullptr;
-    }
 
     void ConfigManager::flattenJson(const std::string& prefix, const json& j,
         std::unordered_map<std::string, std::string>& output) {
@@ -75,6 +72,14 @@ namespace brazier {
         }
 
         return result;
+    }
+
+    ConfigManager::ConfigManager(const std::string& configFilePath)
+        : driver_(std::make_shared<FileDriver>()) {
+        const std::filesystem::path path(configFilePath);
+        driver_->setRootPath(path.is_absolute() ? path.root_path().string() : ".");
+        configFilePath_ = path.relative_path().string();
+        load();
     }
 
     ConfigManager::ConfigManager(const std::string& configFilePath,
@@ -235,6 +240,7 @@ namespace brazier {
     }
 
     json ConfigManager::getJson(const std::string& key) const {
+        std::lock_guard<std::mutex> lock(mutex_);
         std::unordered_map<std::string, std::string> filtered;
         std::string prefix = key;
 
@@ -261,7 +267,7 @@ namespace brazier {
     }
 
     template<typename T>
-    T ConfigManager::getNested(const std::string& path, const T& defaultValue) {
+    T ConfigManager::getNested(const std::string& path, const T& defaultValue) const {
         std::lock_guard<std::mutex> lock(mutex_);
 
         auto it = config_.find(path);
@@ -397,29 +403,11 @@ namespace brazier {
         return keys;
     }
 
-    void ConfigManager::initGlobal(const std::string& filepath)
-    {
-        auto configDriver = std::make_shared<brazier::FileDriver>();
-        configDriver->setRootPath("./");
-        configDriver->initAsync();
-
-        g_global_config = std::make_unique<ConfigManager>(filepath, configDriver);
-        g_global_config->load();
-    }
-
-    ConfigManager& ConfigManager::getGlobal()
-    {
-        if (!g_global_config) {
-            throw std::runtime_error("Global config is not initialized. Call initGlobal() first.");
-        }
-        return *g_global_config;
-    }
-
-    template std::string ConfigManager::getNested<std::string>(const std::string&, const std::string&);
-    template int ConfigManager::getNested<int>(const std::string&, const int&);
-    template bool ConfigManager::getNested<bool>(const std::string&, const bool&);
-    template double ConfigManager::getNested<double>(const std::string&, const double&);
-    template json ConfigManager::getNested<json>(const std::string&, const json&);
+    template std::string ConfigManager::getNested<std::string>(const std::string&, const std::string&) const;
+    template int ConfigManager::getNested<int>(const std::string&, const int&) const;
+    template bool ConfigManager::getNested<bool>(const std::string&, const bool&) const;
+    template double ConfigManager::getNested<double>(const std::string&, const double&) const;
+    template json ConfigManager::getNested<json>(const std::string&, const json&) const;
 
     template void ConfigManager::setNested<std::string>(const std::string&, const std::string&);
     template void ConfigManager::setNested<int>(const std::string&, const int&);

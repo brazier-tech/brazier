@@ -20,8 +20,12 @@
 
 #include "../include/brazier/server.hpp"
 
-brazier::Server::Server(const std::string& host, unsigned short port)
-    : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port))
+brazier::Server::Server(const ConfigManager& config)
+    : Server(config, config.get("server.host", "0.0.0.0"),
+        config.get<unsigned short>("server.port", 8080)) {}
+
+brazier::Server::Server(const ConfigManager& config, const std::string& host, unsigned short port)
+    : config_(config), acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port))
     , port_(port), host_(host) {
     acceptor_.set_option(tcp::acceptor::reuse_address(true));
     work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
@@ -32,7 +36,7 @@ bool brazier::Server::initialize() {
         Logger::init("debug.log");
         Logger::registerSignalHandlers();
 
-        json drivers = ConfigManager::getGlobal().getJson("filesystem.drivers");
+        json drivers = config_.getJson("filesystem.drivers");
 
         for (auto& [name, cfg] : drivers.items()) {
             if (name == "default") continue;
@@ -44,7 +48,7 @@ bool brazier::Server::initialize() {
             StorageManager::getInstance().registerDriver(name, driver);
         }
 
-        std::string def = ConfigManager::getGlobal().getNested<std::string>("filesystem.default", "local");
+        std::string def = config_.getNested<std::string>("filesystem.default", "local");
         if (StorageManager::getInstance().hasDriver(def)) {
             StorageManager::getInstance().setDefaultDriver(def);
         }
@@ -116,16 +120,16 @@ const std::string& brazier::Server::getHost() const { return host_; }
 
 void brazier::Server::initializeConnections() {
     try {
-        Queue::connect(ConfigManager::getGlobal().get("nosql.host", "127.0.0.1"),
-            ConfigManager::getGlobal().get("nosql.port", 6379));
+        Queue::connect(config_.get("nosql.host", "127.0.0.1"),
+            config_.get("nosql.port", 6379));
     }
     catch (const std::exception& e) {
         Logger::log("Connection to queue failed: " + std::string(e.what()), "ERROR");
     }
 
     try {
-        Cache::connect(ConfigManager::getGlobal().get("redis.host", "127.0.0.1"),
-            ConfigManager::getGlobal().get("redis.port", 6379));
+        Cache::connect(config_.get("redis.host", "127.0.0.1"),
+            config_.get("redis.port", 6379));
     }
     catch (const std::exception& e) {
         Logger::log("Connection to NOSQL database failed: " + std::string(e.what()), "ERROR");
@@ -146,7 +150,7 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
         socket.set_option(boost::asio::socket_base::keep_alive(true));
 
         net::steady_timer idle_timer(co_await net::this_coro::executor);
-        const auto IDLE_TIMEOUT = std::chrono::seconds(ConfigManager::getGlobal().get("keep-alive-timeout", 60));
+        const auto IDLE_TIMEOUT = std::chrono::seconds(config_.get("keep-alive-timeout", 60));
         bool timed_out = false;
 
         auto reset_timer = [&]() {

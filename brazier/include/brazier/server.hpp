@@ -54,6 +54,7 @@ namespace brazier {
 
     class Server {
     private:
+        const ConfigManager& config_;
         net::io_context io_;
         tcp::acceptor acceptor_;
         unsigned short port_;
@@ -68,7 +69,20 @@ namespace brazier {
         std::atomic<bool> shutdown_flag_{ false };
 
     public:
-        Server(const std::string& host, unsigned short port);
+        /**
+         * @brief Construct a server using server.host and server.port from config.
+         * @param config Configuration that must outlive this server.
+         * @throws boost::system::system_error If the endpoint cannot be bound.
+         */
+        explicit Server(const ConfigManager& config);
+        /**
+         * @brief Construct a server with an explicit listening endpoint.
+         * @param config Configuration that must outlive this server.
+         * @param host Local address to bind.
+         * @param port Listening port, or zero to let the OS choose one.
+         * @throws boost::system::system_error If the endpoint cannot be bound.
+         */
+        Server(const ConfigManager& config, const std::string& host, unsigned short port);
 
         bool initialize();
 

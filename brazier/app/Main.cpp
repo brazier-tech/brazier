@@ -31,17 +31,17 @@ int main() {
 
         R(GET, "/test", benchmark_controller, test);
 
-        brazier::ConfigManager::initGlobal("config_test.json");
-        brazier::ConfigManager::getGlobal().setAutoSave(false);
-        std::string https_server_host = brazier::ConfigManager::getGlobal().get("https_server.host", "0.0.0.0");
-        int https_server_port = brazier::ConfigManager::getGlobal().get("https_server.port", 8443);
+        brazier::ConfigManager config("config_test.json");
+        config.setAutoSave(false);
+        std::string https_server_host = config.get("https_server.host", "0.0.0.0");
+        int https_server_port = config.get("https_server.port", 8443);
         
         brazier::Logger::log("HTTPS server: " + https_server_host + ":" + std::to_string(https_server_port), "INFO");
 
         brazier::HttpsServer::TlsConfig tls;
         tls.cert_file = "app/certs/server.crt";
         tls.key_file = "app/certs/server.key";
-        brazier::HttpsServer https_server(https_server_host, https_server_port, tls);
+        brazier::HttpsServer https_server(config, https_server_host, https_server_port, tls);
 
         if (!https_server.initialize()) 
             return 1;
@@ -61,14 +61,10 @@ int main() {
             }            
             });
 
-        std::string server_host = brazier::ConfigManager::getGlobal().get("server.host", "0.0.0.0");
-        int server_port = brazier::ConfigManager::getGlobal().get("server.port", 3502);
+        std::string server_host = config.get("server.host", "0.0.0.0");
+        int server_port = config.get("server.port", 3502);
 
-        brazier::Server http_server(server_host, server_port);
-
-        brazier::ConfigManager::initGlobal("config_test.json");
-        brazier::ConfigManager::getGlobal().setAutoSave(false);
-
+        brazier::Server http_server(config, server_host, server_port);
         brazier::Logger::log("HTTP server: " + server_host + ":" + std::to_string(server_port), "INFO");
 
         if (!http_server.initialize()) 

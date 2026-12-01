@@ -156,8 +156,9 @@ protected:
         tls.verify_client_cert = true;
         tls.handshake_timeout = std::chrono::seconds(3);
 
+        static const brazier::ConfigManager config("config_test.json");
         server_ = std::make_unique<brazier::HttpsServer>(
-            "127.0.0.1", kMtlsPort, tls);
+            config, "127.0.0.1", kMtlsPort, tls);
 
         if (!server_->initialize()) {
             server_.reset();

@@ -20,12 +20,16 @@
 
 #include "../include/brazier/HttpsServer.hpp"
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port)
-    : port_(port), host_(host) {}
+brazier::HttpsServer::HttpsServer(const ConfigManager& config)
+    : HttpsServer(config, config.get("https_server.host", "0.0.0.0"),
+        config.get<unsigned short>("https_server.port", 8443)) {}
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port,
+brazier::HttpsServer::HttpsServer(const ConfigManager& config, const std::string& host, unsigned short port)
+    : config_(config), port_(port), host_(host) {}
+
+brazier::HttpsServer::HttpsServer(const ConfigManager& config, const std::string& host, unsigned short port,
     const TlsConfig& tls)
-    : port_(port), host_(host), tls_(tls), tls_config_from_user_(true) {}
+    : config_(config), port_(port), host_(host), tls_(tls), tls_config_from_user_(true) {}
 
 void brazier::HttpsServer::setTlsConfig(const TlsConfig& tls) {
     tls_ = tls;
@@ -37,7 +41,7 @@ bool brazier::HttpsServer::initialize() {
         Logger::init("debug.log");
         Logger::registerSignalHandlers();
 
-        json drivers = ConfigManager::getGlobal().getJson("filesystem.drivers");
+        json drivers = config_.getJson("filesystem.drivers");
 
         for (auto& [name, cfg] : drivers.items()) {
             if (name == "default") continue;
@@ -49,14 +53,14 @@ bool brazier::HttpsServer::initialize() {
             StorageManager::getInstance().registerDriver(name, driver);
         }
 
-        std::string def = ConfigManager::getGlobal().getNested<std::string>(
+        std::string def = config_.getNested<std::string>(
             "filesystem.default", "local");
         if (StorageManager::getInstance().hasDriver(def)) {
             StorageManager::getInstance().setDefaultDriver(def);
         }
 
-        load_common_config_from_global();
-        load_tls_config_from_global();
+        load_common_config();
+        load_tls_config();
         load_limits_from_config();
 
         ssl_ctx_ = std::make_shared<ssl::context>(ssl::context::tls_server);
