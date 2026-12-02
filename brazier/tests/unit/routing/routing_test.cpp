@@ -24,33 +24,6 @@ namespace http = beast::http;
 
 using namespace brazier;
 
-class TestController : public brazier::Controller {
-public:
-    using Request = http::request<http::string_body>;
-    using Response = http::response<http::string_body>;
-
-    boost::asio::awaitable<void> show(const Request& req, Response& res, const Params& params) override {
-        res.result(http::status::ok);
-        res.set(http::field::content_type, "text/plain");
-        res.body() = "TestController show method called";
-        co_return;
-    }
-
-    boost::asio::awaitable<void> json_response(const Request& req, Response& res, const Params& params) {
-        res.result(http::status::ok);
-        res.set(http::field::content_type, "application/json");
-        res.body() = R"({"status":"success","message":"JSON response from TestController"})";
-        co_return;
-    }
-
-    boost::asio::awaitable<void> echo_post(const Request& req, Response& res, const Params& params) {
-        res.result(http::status::ok);
-        res.set(http::field::content_type, "application/json");
-        res.body() = req.body();
-        co_return;
-    }
-};
-
 template<typename AsyncOp>
 auto RunAsync(AsyncOp&& op) {
     boost::asio::io_context io_context;
@@ -100,14 +73,6 @@ TEST_F(RoutingTest, AddRouteAndGet) {
     std::string host = host_global;
     std::string port = std::to_string(port_global);
     std::string base_url = "http://" + host + ":" + port;
-
-    auto test_controller = std::make_shared<TestController>();
-
-    R(GET, "/test", test_controller, show);
-    R(GET, "/test/json", test_controller, json_response);
-    R(POST, "/test/echo", test_controller, echo_post);
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     brazier::HttpClient client;
     client.set_verify_ssl(false);

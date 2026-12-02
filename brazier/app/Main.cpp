@@ -58,28 +58,29 @@ int main() {
 
         auto https_task = std::async(std::launch::async, [&https_server] { https_server.run(); });
 
+        std::future<void> http_task;
+
         try {
-            auto http_task = std::async(std::launch::async, [&http_server] { http_server.run(); });
+            http_task = std::async(std::launch::async, [&http_server] { http_server.run(); });
             std::string command;
 
             while (std::getline(std::cin, command)) {
                 if (command == "reload")
                     https_server.reloadTls();
 
-                if (command == "quit") {
-                    http_server.stop();
+                if (command == "quit")
                     break;
-                }
             }
-
-            http_task.get();
         }
         catch (...) {
+            http_server.stop();
             https_server.stop();
             throw;
         }
 
+        http_server.stop();
         https_server.stop();
+        http_task.get();
         https_task.get();
 
         return 0;

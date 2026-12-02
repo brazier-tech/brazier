@@ -22,6 +22,42 @@ std::string https_host_global;
 
 namespace {
 
+    class TestController : public brazier::Controller {
+    public:
+        using Request = http::request<http::string_body>;
+        using Response = http::response<http::string_body>;
+
+        boost::asio::awaitable<void> show(const Request& req, Response& res, const Params& params) override {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "text/plain");
+            res.body() = "TestController show method called";
+            co_return;
+        }
+
+        boost::asio::awaitable<void> json_response(const Request& req, Response& res, const Params& params) {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "application/json");
+            res.body() = R"({"status":"success","message":"JSON response from TestController"})";
+            co_return;
+        }
+
+        boost::asio::awaitable<void> echo_post(const Request& req, Response& res, const Params& params) {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "application/json");
+            res.body() = req.body();
+            co_return;
+        }
+    };
+
+    void registerTestRoutes() {
+        using namespace brazier;
+
+        auto controller = std::make_shared<TestController>();
+        R(GET, "/test", controller, show);
+        R(GET, "/test/json", controller, json_response);
+        R(POST, "/test/echo", controller, echo_post);
+    }
+
     std::string normalizeHost(const std::string& host) {
         return (host == "0.0.0.0") ? "127.0.0.1" : host;
     }
@@ -49,6 +85,7 @@ namespace {
 int main(int argc, char** argv) {
     try {
         testing::InitGoogleTest(&argc, argv);
+        registerTestRoutes();
         brazier::ConfigManager config("config_test.json");
         config.setAutoSave(false);
 
