@@ -47,7 +47,8 @@ TEST_F(ServerConfigTest, UsesDefaultPortWhenConfigHasNoPort) {
 
 class ConfigFileTest : public TestBase {
 protected:
-    const std::filesystem::path root = createTempDir();
+    // The Windows relative-path tests resolve paths on the working drive.
+    const std::filesystem::path root = createTempDir(std::filesystem::current_path());
     void TearDown() override { std::filesystem::remove_all(root); }
 };
 
@@ -160,7 +161,6 @@ TEST_F(ServerConfigTest, TemporaryConfigsCannotBeBorrowed) {
 TEST_F(ConfigFileTest, RootRelativeWindowsPathLoadsTheRequestedFile) {
     const auto path = root / "config.json";
     std::ofstream(path) << R"({"name":"root-relative"})";
-    ASSERT_EQ(path.root_name(), std::filesystem::current_path().root_name());
     const auto rootRelative = path.root_directory() / path.relative_path();
     brazier::ConfigManager config(rootRelative.string());
     EXPECT_EQ(config.get("name", ""), "root-relative");

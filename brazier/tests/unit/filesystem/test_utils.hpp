@@ -34,11 +34,11 @@ namespace fs = std::filesystem;
 
 class TestBase : public ::testing::Test {
 protected:
-    fs::path createTempDir() {
+    fs::path createTempDir(const fs::path& parent = fs::temp_directory_path()) {
         static std::random_device rd;
         static std::mt19937 gen(rd());
         static std::uniform_int_distribution<> dist(100000, 999999);
-        auto tempRoot = fs::temp_directory_path() / ("brazier_test_" + std::to_string(dist(gen)));
+        auto tempRoot = parent / ("brazier_test_" + std::to_string(dist(gen)));
         fs::create_directories(tempRoot);
         return tempRoot;
     }
