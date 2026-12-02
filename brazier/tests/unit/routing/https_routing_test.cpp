@@ -94,9 +94,9 @@ brazier::Router BuildHttpsRoutingTestRouter() {
     brazier::Router router;
     auto test_controller = std::make_shared<TestController>();
 
-    R(router, GET, "/test", test_controller, show);
-    R(router, GET, "/test/json", test_controller, json_response);
-    R(router, POST, "/test/echo", test_controller, echo_post);
+    router.add(R(GET, "/test", test_controller, show));
+    router.add(R(GET, "/test/json", test_controller, json_response));
+    router.add(R(POST, "/test/echo", test_controller, echo_post));
 
     return router;
 }

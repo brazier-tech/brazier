@@ -70,6 +70,13 @@ namespace brazier {
 
     public:
         Server(const std::string& host, unsigned short port);
+
+        /**
+         * @brief Creates an HTTP server with the specified routes.
+         * @param host Address on which the server listens.
+         * @param port Port on which the server listens.
+         * @param routes Router containing the routes used by this server.
+         */
         Server(const std::string& host, unsigned short port, Router routes);
 
         bool initialize();

@@ -165,7 +165,7 @@ protected:
 
         auto test_controller = std::make_shared<TestController>();
 
-        R(router_, brazier::GET, "/test", test_controller, show);
+        router_.add(R(brazier::GET, "/test", test_controller, show));
 
         brazier::HttpsServer::TlsConfig tls;
         tls.cert_file = kServerCert;

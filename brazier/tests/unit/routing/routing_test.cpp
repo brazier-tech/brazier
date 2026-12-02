@@ -67,9 +67,9 @@ brazier::Router BuildHttpRoutingTestRouter() {
     brazier::Router router;
     auto test_controller = std::make_shared<TestController>();
 
-    R(router, GET, "/test", test_controller, show);
-    R(router, GET, "/test/json", test_controller, json_response);
-    R(router, POST, "/test/echo", test_controller, echo_post);
+    router.add(R(GET, "/test", test_controller, show));
+    router.add(R(GET, "/test/json", test_controller, json_response));
+    router.add(R(POST, "/test/echo", test_controller, echo_post));
 
     return router;
 }
@@ -123,12 +123,12 @@ TEST(RouterIsolationTest, RouteCollectionsAreIndependent) {
     brazier::Router router_a;
     brazier::Router router_b;
 
-    router_a.add(http::verb::get, "/a",
+    router_a.add(RouteDefinition{http::verb::get, "/a",
         [](const Request&, Response& response, const Params&) -> boost::asio::awaitable<void> {
             response.result(http::status::ok);
             response.body() = "route A";
             co_return;
-        });
+        }});
     router_b.add(http::verb::get, "/b",
         [](const Request&, Response& response, const Params&) -> boost::asio::awaitable<void> {
             response.result(http::status::ok);

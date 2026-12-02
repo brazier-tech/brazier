@@ -36,16 +36,32 @@ namespace brazier {
         static void init(boost::asio::io_context& io);
     };
 
-    #define R(router, method, path, controller, handler) \
-            router.add(method, path, [controller](const Request& req, Response& res, const Params& params) -> boost::asio::awaitable<void> { \
+    /**
+     * @brief Creates a route definition for a controller handler.
+     * @param method HTTP method handled by the route.
+     * @param path Route path pattern.
+     * @param controller Shared controller object that owns the handler.
+     * @param handler Controller method invoked when the route matches.
+     * @return A RouteDefinition to register with Router::add().
+     * @def R(method, path, controller, handler)
+     */
+    #define R(method, path, controller, handler) \
+            brazier::RouteDefinition{method, path, [controller](const Request& req, Response& res, const Params& params) -> boost::asio::awaitable<void> { \
                 co_await controller->handler(req, res, params); \
-            })
+            }}
 
-    #define CORS(router, path, controller) \
-            router.add(OPTIONS, path, [controller](const Request& req, Response& res, const Params& params) -> boost::asio::awaitable<void> { \
+    /**
+     * @brief Creates an OPTIONS route definition that applies controller CORS handling.
+     * @param path Route path pattern.
+     * @param controller Shared controller object whose setCors() method is called.
+     * @return An OPTIONS RouteDefinition to register with Router::add().
+     * @def CORS(path, controller)
+     */
+    #define CORS(path, controller) \
+            brazier::RouteDefinition{OPTIONS, path, [controller](const Request& req, Response& res, const Params& params) -> boost::asio::awaitable<void> { \
                 controller->setCors(req, res); \
                 co_return; \
-            })
+            }}
 
     #define WS_R(path, controller, handler) \
         brazier::WebSocketRouter::instance().add_route(path, \

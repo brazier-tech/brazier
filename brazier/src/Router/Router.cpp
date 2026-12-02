@@ -22,8 +22,11 @@
 
 using namespace brazier;
 
-void Router::add(http::verb method, const std::string& path,
-    std::function<boost::asio::awaitable<void>(const Request&, Response&, const Params&)> handler) {
+void Router::add(RouteDefinition route) {
+    add(route.method, route.path, std::move(route.handler));
+}
+
+void Router::add(http::verb method, const std::string& path, Handler handler) {
     routes_[method].emplace_back(path, std::move(handler));
 }
 

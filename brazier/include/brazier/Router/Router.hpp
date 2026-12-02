@@ -32,6 +32,28 @@ namespace brazier {
     namespace beast = boost::beast;
     namespace http = beast::http;
 
+    /**
+     * @brief Describes an HTTP route independently of a Router instance.
+     *
+     * Pass a definition to Router::add() to register the route with that
+     * Router instance.
+     */
+    struct RouteDefinition {
+        /** @brief HTTP method handled by the route. */
+        http::verb method;
+
+        /** @brief Path pattern matched against the request target. */
+        std::string path;
+
+        /**
+         * @brief Asynchronous handler called when the route matches.
+         *
+         * The handler receives the request, response to populate, and
+         * parameters extracted from the path.
+         */
+        std::function<boost::asio::awaitable<void>(const Request&, Response&, const Params&)> handler;
+    };
+
     class Router {
         using Request = http::request<http::string_body>;
         using Response = http::response<http::string_body>;
@@ -40,9 +62,31 @@ namespace brazier {
         std::unordered_map<http::verb, std::vector<Route>> routes_;
 
     public:
-        void add(http::verb method, const std::string& path,
-            std::function<boost::asio::awaitable<void>(const Request&, Response&, const Params&)> handler);
+        /** @brief Asynchronous callback used to handle a matched HTTP route. */
+        using Handler = std::function<boost::asio::awaitable<void>(const Request&, Response&, const Params&)>;
 
+        /**
+         * @brief Registers a route definition with this Router instance.
+         * @param route Route method, path pattern, and handler to register.
+         */
+        void add(RouteDefinition route);
+
+        /**
+         * @brief Registers a route with this Router instance.
+         * @param method HTTP method handled by the route.
+         * @param path Path pattern matched against the request target.
+         * @param handler Asynchronous callback invoked when the route matches.
+         */
+        void add(http::verb method, const std::string& path, Handler handler);
+
+        /**
+         * @brief Dispatches a request to the first matching route in this Router.
+         * @param req Request to dispatch.
+         * @param res Response to populate.
+         * @return An awaitable that completes when request handling finishes.
+         *
+         * If no route matches, the response is set to HTTP 404 Not Found.
+         */
         boost::asio::awaitable<void> handle_request(const Request& req, Response& res);
     };
 }
