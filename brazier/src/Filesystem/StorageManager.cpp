@@ -1,41 +1,27 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include "../../include/brazier/Filesystem/StorageManager.hpp"
 
 using namespace brazier;
 
-StorageManager& StorageManager::getInstance() {
-	static StorageManager instance;
-	return instance;
-}
-
 void StorageManager::registerDriver(const std::string& name, std::shared_ptr<BaseDriver> driver) {
+	std::lock_guard<std::mutex> lock(mutex_);
 	drivers_[name] = driver;
 }
 
 void StorageManager::unregisterDriver(const std::string& name) {
+	std::lock_guard<std::mutex> lock(mutex_);
 	drivers_.erase(name);
 }
 
 void StorageManager::setDefaultDriver(const std::string& name) {
+	std::lock_guard<std::mutex> lock(mutex_);
 	if (drivers_.find(name) == drivers_.end()) {
 		throw std::runtime_error("Driver not found: " + name);
 	}
@@ -43,10 +29,17 @@ void StorageManager::setDefaultDriver(const std::string& name) {
 }
 
 std::shared_ptr<BaseDriver> StorageManager::getDefaultDriver() const {
-	return getDriver(defaultDriverName_);
+	std::lock_guard<std::mutex> lock(mutex_);
+	auto it = drivers_.find(defaultDriverName_);
+
+	if (it == drivers_.end())
+		throw std::runtime_error("Driver not found: " + defaultDriverName_);
+
+	return it->second;
 }
 
 std::shared_ptr<BaseDriver> StorageManager::getDriver(const std::string& name) const {
+	std::lock_guard<std::mutex> lock(mutex_);
 	if (drivers_.find(name) == drivers_.end()) {
 		throw std::runtime_error("Driver not found: " + name);
 	}
@@ -55,11 +48,14 @@ std::shared_ptr<BaseDriver> StorageManager::getDriver(const std::string& name) c
 }
 
 bool StorageManager::hasDriver(const std::string& name) const {
+	std::lock_guard<std::mutex> lock(mutex_);
 	return drivers_.find(name) != drivers_.end();
 }
 
 std::vector<std::string> StorageManager::getDriverNames() const {
+	std::lock_guard<std::mutex> lock(mutex_);
 	std::vector<std::string> names;
+
 	for (const auto& pair : drivers_) {
 		names.push_back(pair.first);
 	}

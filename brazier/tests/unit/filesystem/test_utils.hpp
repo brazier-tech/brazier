@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #pragma once
@@ -35,10 +23,14 @@ namespace fs = std::filesystem;
 class TestBase : public ::testing::Test {
 protected:
     fs::path createTempDir() {
+        return createTempDir(fs::temp_directory_path());
+    }
+
+    fs::path createTempDir(const fs::path& parent) {
         static std::random_device rd;
         static std::mt19937 gen(rd());
         static std::uniform_int_distribution<> dist(100000, 999999);
-        auto tempRoot = fs::temp_directory_path() / ("brazier_test_" + std::to_string(dist(gen)));
+        auto tempRoot = parent / ("brazier_test_" + std::to_string(dist(gen)));
         fs::create_directories(tempRoot);
         return tempRoot;
     }

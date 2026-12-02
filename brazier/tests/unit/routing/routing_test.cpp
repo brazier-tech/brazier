@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include <gtest/gtest.h>
@@ -36,33 +24,6 @@ namespace http = beast::http;
 
 using namespace brazier;
 
-class TestController : public brazier::Controller {
-public:
-    using Request = http::request<http::string_body>;
-    using Response = http::response<http::string_body>;
-
-    boost::asio::awaitable<void> show(const Request& req, Response& res, const Params& params) override {
-        res.result(http::status::ok);
-        res.set(http::field::content_type, "text/plain");
-        res.body() = "TestController show method called";
-        co_return;
-    }
-
-    boost::asio::awaitable<void> json_response(const Request& req, Response& res, const Params& params) {
-        res.result(http::status::ok);
-        res.set(http::field::content_type, "application/json");
-        res.body() = R"({"status":"success","message":"JSON response from TestController"})";
-        co_return;
-    }
-
-    boost::asio::awaitable<void> echo_post(const Request& req, Response& res, const Params& params) {
-        res.result(http::status::ok);
-        res.set(http::field::content_type, "application/json");
-        res.body() = req.body();
-        co_return;
-    }
-};
-
 template<typename AsyncOp>
 auto RunAsync(AsyncOp&& op) {
     boost::asio::io_context io_context;
@@ -71,7 +32,7 @@ auto RunAsync(AsyncOp&& op) {
         std::forward<AsyncOp>(op),
         boost::asio::use_future
     );
-    std::thread([&io_context]() { io_context.run(); }).detach();
+    io_context.run();
     return future.get();
 }
 
@@ -112,14 +73,6 @@ TEST_F(RoutingTest, AddRouteAndGet) {
     std::string host = host_global;
     std::string port = std::to_string(port_global);
     std::string base_url = "http://" + host + ":" + port;
-
-    auto test_controller = std::make_shared<TestController>();
-
-    R(GET, "/test", test_controller, show);
-    R(GET, "/test/json", test_controller, json_response);
-    R(POST, "/test/echo", test_controller, echo_post);
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     brazier::HttpClient client;
     client.set_verify_ssl(false);

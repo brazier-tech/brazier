@@ -1,28 +1,16 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include "../include/brazier/server.hpp"
 
-brazier::Server::Server(const std::string& host, unsigned short port)
-    : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port))
-    , port_(port), host_(host) {
+brazier::Server::Server(const ConfigManager& config) : Server(config.get("server.host", "0.0.0.0"), config.getPort("server.port", 8080), &config) {}
+
+brazier::Server::Server(const std::string& host, unsigned short port, const ConfigManager* config) : owned_config_(config ? nullptr : std::make_unique<ConfigManager>()), config_(config ? *config : *owned_config_), acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)), port_(acceptor_.local_endpoint().port()), host_(host) {
     acceptor_.set_option(tcp::acceptor::reuse_address(true));
     work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
 }
@@ -32,21 +20,23 @@ bool brazier::Server::initialize() {
         Logger::init("debug.log");
         Logger::registerSignalHandlers();
 
-        json drivers = ConfigManager::getGlobal().getJson("filesystem.drivers");
+        json drivers = config_.getJson("filesystem.drivers");
 
         for (auto& [name, cfg] : drivers.items()) {
-            if (name == "default") continue;
+            if (name == "default")
+                continue;
 
             auto driver = std::make_shared<brazier::FileDriver>();
             driver->setRootPath(cfg.value("root", "./"));
             driver->initAsync();
 
-            StorageManager::getInstance().registerDriver(name, driver);
+            storage_.registerDriver(name, driver);
         }
 
-        std::string def = ConfigManager::getGlobal().getNested<std::string>("filesystem.default", "local");
-        if (StorageManager::getInstance().hasDriver(def)) {
-            StorageManager::getInstance().setDefaultDriver(def);
+        const auto def = config_.get("filesystem.default", config_.get("filesystem.drivers.default", "local"));
+
+        if (storage_.hasDriver(def)) {
+            storage_.setDefaultDriver(def);
         }
 
         initializeConnections();
@@ -66,6 +56,7 @@ void brazier::Server::run() {
         net::co_spawn(io_, accept_loop(), net::detached);
 
         int threads_count = std::thread::hardware_concurrency();
+
         if (threads_count == 0) threads_count = 1;
 
         Logger::log("Starting " + std::to_string(threads_count) + " worker threads", "INFO");
@@ -77,13 +68,13 @@ void brazier::Server::run() {
                 });
         }
 
-        shutdown_flag_.store(false, std::memory_order_release);
         stats_thread_ = std::thread([this] {
             while (!shutdown_flag_.load(std::memory_order_acquire)) {
                 std::this_thread::sleep_for(10s);
-                if (shutdown_flag_.load(std::memory_order_acquire)) break;
-                Logger::log("STATS - Active connections: " + std::to_string(connection_count_.load()) +
-                    ", Total requests: " + std::to_string(total_requests_.load()), "INFO");
+
+                if (shutdown_flag_.load(std::memory_order_acquire))
+                    break;
+                Logger::log("STATS - Active connections: " + std::to_string(connection_count_.load()) + ", Total requests: " + std::to_string(total_requests_.load()), "INFO");
             }
             });
 
@@ -92,6 +83,9 @@ void brazier::Server::run() {
                 t.join();
             }
         }
+
+        if (stats_thread_.joinable())
+            stats_thread_.join();
     }
     catch (const std::exception& e) {
         Logger::log("Server run failed: " + std::string(e.what()), "ERROR");
@@ -105,9 +99,6 @@ void brazier::Server::stop() {
     work_guard_.reset();
     io_.stop();
 
-    if (stats_thread_.joinable()) {
-        stats_thread_.join();
-    }
     Logger::log("Server stopped", "INFO");
 }
 
@@ -116,16 +107,14 @@ const std::string& brazier::Server::getHost() const { return host_; }
 
 void brazier::Server::initializeConnections() {
     try {
-        Queue::connect(ConfigManager::getGlobal().get("nosql.host", "127.0.0.1"),
-            ConfigManager::getGlobal().get("nosql.port", 6379));
+        Queue::connect(config_.get("nosql.host", "127.0.0.1"), config_.get("nosql.port", 6379));
     }
     catch (const std::exception& e) {
         Logger::log("Connection to queue failed: " + std::string(e.what()), "ERROR");
     }
 
     try {
-        Cache::connect(ConfigManager::getGlobal().get("redis.host", "127.0.0.1"),
-            ConfigManager::getGlobal().get("redis.port", 6379));
+        Cache::connect(config_.get("redis.host", "127.0.0.1"), config_.get("redis.port", 6379));
     }
     catch (const std::exception& e) {
         Logger::log("Connection to NOSQL database failed: " + std::string(e.what()), "ERROR");
@@ -145,27 +134,15 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
         socket.set_option(tcp::no_delay(true));
         socket.set_option(boost::asio::socket_base::keep_alive(true));
 
-        net::steady_timer idle_timer(co_await net::this_coro::executor);
-        const auto IDLE_TIMEOUT = std::chrono::seconds(ConfigManager::getGlobal().get("keep-alive-timeout", 60));
-        bool timed_out = false;
+        beast::tcp_stream stream(std::move(socket));
+        const auto idle_timeout = std::chrono::seconds(config_.get("keep-alive-timeout", 60));
 
-        auto reset_timer = [&]() {
-            idle_timer.expires_after(IDLE_TIMEOUT);
-            idle_timer.async_wait([&](beast::error_code ec) {
-                if (!ec) {
-                    timed_out = true;
-                    socket.cancel();
-                }
-                });
-            };
-
-        reset_timer();
-
-        while (keep_alive && !timed_out) {
+        while (keep_alive) {
+            stream.expires_after(idle_timeout);
             beast::error_code ec;
             req = {};
 
-            co_await http::async_read(socket, buffer, req, net::redirect_error(net::use_awaitable, ec));
+            co_await http::async_read(stream, buffer, req, net::redirect_error(net::use_awaitable, ec));
 
             if (ec == http::error::end_of_stream) {
                 break;
@@ -177,7 +154,7 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
                 throw boost::system::system_error(ec);
             }
 
-            reset_timer();
+            stream.expires_after(idle_timeout);
 
             total_requests_++;
             keep_alive = req.keep_alive();
@@ -199,20 +176,16 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
 
             res.prepare_payload();
 
-            co_await http::async_write(socket, res, net::use_awaitable);
-
-            buffer.consume(buffer.size());
+            co_await http::async_write(stream, res, net::use_awaitable);
 
             if (!keep_alive) {
                 break;
             }
         }
 
-        idle_timer.cancel();
-
         beast::error_code ec;
-        socket.shutdown(tcp::socket::shutdown_send, ec);
-        socket.close(ec);
+        stream.socket().shutdown(tcp::socket::shutdown_send, ec);
+        stream.socket().close(ec);
     }
     catch (const std::exception& e) {
         Logger::log("Connection error: " + std::string(e.what()), "ERROR");
@@ -227,7 +200,8 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
 
 net::awaitable<void> brazier::Server::accept_loop() {
     for (;;) {
-        tcp::socket socket = co_await acceptor_.async_accept(net::use_awaitable);
-        net::co_spawn(io_, handle_connection(std::move(socket)), net::detached);
+        auto strand = net::make_strand(io_);
+        tcp::socket socket = co_await acceptor_.async_accept(strand, net::use_awaitable);
+        net::co_spawn(strand, handle_connection(std::move(socket)), net::detached);
     }
 }

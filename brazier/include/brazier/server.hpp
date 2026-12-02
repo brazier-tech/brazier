@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #pragma once
@@ -54,6 +42,9 @@ namespace brazier {
 
     class Server {
     private:
+        std::unique_ptr<ConfigManager> owned_config_;
+        const ConfigManager& config_;
+        StorageManager storage_;
         net::io_context io_;
         tcp::acceptor acceptor_;
         unsigned short port_;
@@ -64,11 +55,32 @@ namespace brazier {
         std::atomic<int> connection_count_{ 0 };
         std::atomic<int> total_requests_{ 0 };
 
-        std::thread stats_thread_;                   
+        std::thread stats_thread_;
         std::atomic<bool> shutdown_flag_{ false };
 
     public:
-        Server(const std::string& host, unsigned short port);
+        /**
+         * @brief Construct a server using server.host and server.port from config.
+         * @param config Configuration that must outlive this server.
+         * @throws boost::system::system_error If the endpoint cannot be bound.
+         */
+        explicit Server(const ConfigManager& config);
+        Server(ConfigManager&& config) = delete;
+        Server(const ConfigManager&& config) = delete;
+        /**
+         * @brief Construct a server with an explicit listening endpoint.
+         * @param config Configuration that must outlive this server, or nullptr to load an owned config.json.
+         * @param host Local address to bind.
+         * @param port Listening port, or zero to let the OS choose one.
+         * @throws boost::system::system_error If the endpoint cannot be bound.
+         */
+        Server(const std::string& host, unsigned short port, const ConfigManager* config = nullptr);
+
+        /**
+         * @brief Access this server's filesystem driver registry.
+         * @return Registry populated during initialization, valid while this server lives.
+         */
+        const StorageManager& storage() const { return storage_; }
 
         bool initialize();
 

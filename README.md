@@ -143,18 +143,14 @@ target_link_libraries(your_porject PRIVATE
 }
 ```
 
-To initialize the global configuration manager, you need to run `ConfigManager::initGlobal()` at the beginning of program execution.
+Create the configuration before its server and keep it alive until the server has stopped and been destroyed.
 
 ```cpp
-#include <brazier/vendor/ConfigManager.hpp>
+#include <brazier/server.hpp>
 
 int main() {
-    ConfigManager::initGlobal();
-    
-    std::string host = ConfigManager::getGlobal().get("server.host", "127.0.0.1");
-    int port = ConfigManager::getGlobal().get("server.port", 3501);
-    
-    brazier::Server server(host, port);
+    brazier::ConfigManager config("config.json");
+    brazier::Server server(config);
     server.initialize();
     server.run();
     
@@ -172,7 +168,7 @@ json database = config.getNested<json>("database", json::object());
 
 #### Saving and reloading
 ```cpp
-auto& config = *global_config;
+brazier::ConfigManager config("config.json");
 
 config.save();               // Manual save
 config.reload();             // Reload from file
@@ -497,13 +493,8 @@ keys take priority over everything else and are intended for the test suite.
 
 int main() {
     try {
-        brazier::ConfigManager::initGlobal("config.json");
-        brazier::ConfigManager::getGlobal().setAutoSave(false);
-
-        std::string host = brazier::ConfigManager::getGlobal().get("https_server.host", "0.0.0.0");
-        int port = brazier::ConfigManager::getGlobal().get("https_server.port", 8443);
-
-        brazier::HttpsServer server(host, port);
+        brazier::ConfigManager config("config.json");
+        brazier::HttpsServer server(config);
 
         if (!server.initialize()) return 1;
         server.run();   // blocks until stop()
@@ -517,10 +508,15 @@ int main() {
 }
 ```
 
-`HttpsServer` reads everything it needs from `https_server.*` in
-`global_config`: host, port, TLS settings, the `conf` array, handshake
-timeout, and mTLS flags. You don't pass them explicitly — just make sure
-`ConfigManager::initGlobal()` runs first.
+`HttpsServer` reads its endpoint and TLS settings from the supplied configuration.
+To run another server with different settings, construct a second configuration and pass it to that server.
+Explicit-endpoint constructors take an optional config pointer last, for example `Server("127.0.0.1", 8080, &config)`.
+Omitting this pointer loads a separate `config.json` owned by that server. A supplied config must outlive the server.
+
+After initialization, `brazier::Filesystem files(server.storage())` uses the server's
+default driver. For a named driver, use `brazier::Filesystem files(server.storage(), "local")`.
+Replace process-wide driver lookups with `server.storage().getDriver(name)`. The returned
+driver can also be passed to `ConfigManager(path, driver)` to read a config through that driver.
 
 ### Overriding TLS programmatically
 
@@ -537,7 +533,8 @@ tls.conf = {
 };
 tls.handshake_timeout = std::chrono::seconds(10);
 
-brazier::HttpsServer api("0.0.0.0", 9443, tls);
+brazier::ConfigManager config("config.json");
+brazier::HttpsServer api("0.0.0.0", 9443, tls, &config);
 api.initialize();
 api.run();
 ```
@@ -577,14 +574,15 @@ PEM for the initial load — but note that `reloadTls()` (no args) needs
 `cert_file` / `key_file` to know where to re-read from.
 
 For programmatic sources (Vault API, custom secret fetch, database), skip
-the config entirely and pass `TlsConfig` directly:
+the TLS section in the file and pass `TlsConfig` directly:
 
 ```cpp
 brazier::HttpsServer::TlsConfig tls;
 tls.cert_pem = fetchPemFromVault("tls/server.crt");
 tls.key_pem  = fetchPemFromVault("tls/server.key");
 
-brazier::HttpsServer server("0.0.0.0", 8443, tls);
+brazier::ConfigManager config("config.json");
+brazier::HttpsServer server("0.0.0.0", 8443, tls, &config);
 server.initialize();
 ```
 

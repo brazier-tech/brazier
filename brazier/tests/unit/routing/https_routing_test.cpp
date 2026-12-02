@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include <gtest/gtest.h>
@@ -59,38 +47,40 @@ namespace {
 
     constexpr int kClientTimeoutSec = 10;
 
-    constexpr int kRouteRegistrationDelayMs = 200;
+    class TestController : public brazier::Controller {
+    public:
+        using Request = http::request<http::string_body>;
+        using Response = http::response<http::string_body>;
 
+        net::awaitable<void> show(const Request&, Response& res, const Params&) override {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "text/plain");
+            res.body() = "TestController show method called";
+            co_return;
+        }
+
+        net::awaitable<void> json_response(const Request&, Response& res, const Params&) {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "application/json");
+            res.body() = R"({"status":"success","message":"JSON response from TestController"})";
+            co_return;
+        }
+
+        net::awaitable<void> echo_post(const Request& req, Response& res, const Params&) {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "application/json");
+            res.body() = req.body();
+            co_return;
+        }
+    };
 }
 
-class TestController : public brazier::Controller {
-public:
-    using Request = http::request<http::string_body>;
-    using Response = http::response<http::string_body>;
-
-    net::awaitable<void> show(const Request& req, Response& res, const Params& params) override {
-        res.result(http::status::ok);
-        res.set(http::field::content_type, "text/plain");
-        res.body() = "TestController show method called";
-        co_return;
-    }
-
-    net::awaitable<void> json_response(const Request& req, Response& res,
-        const Params& params) {
-        res.result(http::status::ok);
-        res.set(http::field::content_type, "application/json");
-        res.body() = R"({"status":"success","message":"JSON response from TestController"})";
-        co_return;
-    }
-
-    net::awaitable<void> echo_post(const Request& req, Response& res,
-        const Params& params) {
-        res.result(http::status::ok);
-        res.set(http::field::content_type, "application/json");
-        res.body() = req.body();
-        co_return;
-    }
-};
+void registerTestRoutes() {
+    auto controller = std::make_shared<TestController>();
+    R(GET, "/test", controller, show);
+    R(GET, "/test/json", controller, json_response);
+    R(POST, "/test/echo", controller, echo_post);
+}
 
 template <typename AsyncOp>
 auto RunAsync(AsyncOp&& op) {
@@ -174,17 +164,6 @@ bool TryConnectWithTlsVersion(int version) {
 
 class HttpsRoutingTest : public ::testing::Test {
 protected:
-    static void SetUpTestSuite() {
-        auto test_controller = std::make_shared<TestController>();
-
-        R(GET, "/test", test_controller, show);
-        R(GET, "/test/json", test_controller, json_response);
-        R(POST, "/test/echo", test_controller, echo_post);
-
-        std::this_thread::sleep_for(
-            std::chrono::milliseconds(kRouteRegistrationDelayMs));
-    }
-
     void SetUp() override {
         if (!kStartHttpsServer || !IsHttpsServerReady()) {
             GTEST_SKIP() << "HTTPS server is not running on "

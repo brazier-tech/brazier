@@ -1,31 +1,16 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include "../include/brazier/vendor/ConfigManager.hpp"
+#include <filesystem>
 #include <sstream>
 
 namespace brazier {
-
-    namespace {
-        std::unique_ptr<brazier::ConfigManager> g_global_config = nullptr;
-    }
 
     void ConfigManager::flattenJson(const std::string& prefix, const json& j,
         std::unordered_map<std::string, std::string>& output) {
@@ -47,17 +32,22 @@ namespace brazier {
     }
 
     json ConfigManager::unflattenMap(const std::unordered_map<std::string, std::string>& map) const {
-        json result;
+        json result = json::object();
 
         for (const auto& [key, value] : map) {
             std::vector<std::string> parts;
             std::stringstream ss(key);
             std::string part;
+
             while (std::getline(ss, part, '.')) {
                 parts.push_back(part);
             }
 
+            if (parts.empty())
+                throw std::invalid_argument("Empty configuration key");
+
             json* current = &result;
+
             for (size_t i = 0; i < parts.size() - 1; ++i) {
                 if (!current->contains(parts[i])) {
                     (*current)[parts[i]] = json::object();
@@ -77,23 +67,16 @@ namespace brazier {
         return result;
     }
 
-    ConfigManager::ConfigManager(const std::string& configFilePath,
-        std::shared_ptr<BaseDriver> driver)
-        : driver_(driver)
-        , configFilePath_(configFilePath) {
-        if (driver_) {
-            load();
-        }
+    ConfigManager::ConfigManager(const std::string& configFilePath) : driver_(std::make_shared<FileDriver>()) {
+        const auto path = std::filesystem::absolute(std::filesystem::path(configFilePath));
+        driver_->setRootPath(path.root_path().string());
+        configFilePath_ = path.relative_path().string();
+        load();
     }
 
-    ConfigManager::ConfigManager(const std::string& configFilePath,
-        const std::string& driverName) : configFilePath_(configFilePath) {
-        try {
-            Filesystem fs = Filesystem::driver(driverName);
-            driver_ = fs.getDriver();
-        }
-        catch (std::exception& e) {
-            throw std::runtime_error("Failed to initialize ConfigManager with driver '" + driverName + "': " + e.what());
+    ConfigManager::ConfigManager(const std::string& configFilePath, std::shared_ptr<BaseDriver> driver) : driver_(driver), configFilePath_(configFilePath) {
+        if (driver_) {
+            load();
         }
     }
 
@@ -122,6 +105,11 @@ namespace brazier {
     }
 
     void ConfigManager::save() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        saveLocked();
+    }
+
+    void ConfigManager::saveLocked() {
         if (!driver_) {
             throw std::runtime_error("Driver is not initialized");
         }
@@ -139,8 +127,9 @@ namespace brazier {
     bool ConfigManager::remove(const std::string& key) {
         std::lock_guard<std::mutex> lock(mutex_);
         size_t erased = config_.erase(key);
+
         if (erased > 0 && autoSave_) {
-            save();
+            saveLocked();
         }
         return erased > 0;
     }
@@ -149,6 +138,7 @@ namespace brazier {
         std::lock_guard<std::mutex> lock(mutex_);
         std::vector<std::string> keys;
         keys.reserve(config_.size());
+
         for (const auto& [key, _] : config_) {
             keys.push_back(key);
         }
@@ -164,16 +154,18 @@ namespace brazier {
         std::lock_guard<std::mutex> lock(mutex_);
         config_.clear();
         flattenJson("", j, config_);
+
         if (autoSave_) {
-            save();
+            saveLocked();
         }
     }
 
     void ConfigManager::clear() {
         std::lock_guard<std::mutex> lock(mutex_);
         config_.clear();
+
         if (autoSave_) {
-            save();
+            saveLocked();
         }
     }
 
@@ -200,6 +192,7 @@ namespace brazier {
         std::lock_guard<std::mutex> lock(mutex_);
         std::vector<std::string> keys;
         keys.reserve(config_.size());
+
         for (const auto& [key, _] : config_) {
             keys.push_back(key);
         }
@@ -210,8 +203,9 @@ namespace brazier {
         std::lock_guard<std::mutex> lock(mutex_);
         config_.clear();
         flattenJson("", j, config_);
+
         if (autoSave_) {
-            save();
+            saveLocked();
         }
     }
 
@@ -219,12 +213,13 @@ namespace brazier {
         std::lock_guard<std::mutex> lock(mutex_);
 
         std::unordered_map<std::string, std::string> filtered;
+
         if (prefix.empty()) {
             filtered = config_;
         }
         else {
             for (const auto& [key, value] : config_) {
-                if (key.find(prefix) == 0) {
+                if (key.starts_with(prefix + ".")) {
                     std::string subKey = key.substr(prefix.length() + 1);
                     filtered[subKey] = value;
                 }
@@ -235,6 +230,7 @@ namespace brazier {
     }
 
     json ConfigManager::getJson(const std::string& key) const {
+        std::lock_guard<std::mutex> lock(mutex_);
         std::unordered_map<std::string, std::string> filtered;
         std::string prefix = key;
 
@@ -261,10 +257,11 @@ namespace brazier {
     }
 
     template<typename T>
-    T ConfigManager::getNested(const std::string& path, const T& defaultValue) {
+    T ConfigManager::getNested(const std::string& path, const T& defaultValue) const {
         std::lock_guard<std::mutex> lock(mutex_);
 
         auto it = config_.find(path);
+
         if (it != config_.end()) {
             try {
                 return fromString<T>(it->second);
@@ -314,6 +311,7 @@ namespace brazier {
             json j = value;
 
             std::vector<std::string> toRemove;
+
             for (const auto& [key, _] : config_) {
                 if (key == path || key.find(path + ".") == 0) {
                     toRemove.push_back(key);
@@ -330,7 +328,7 @@ namespace brazier {
         }
 
         if (autoSave_) {
-            save();
+            saveLocked();
         }
     }
 
@@ -342,6 +340,7 @@ namespace brazier {
         }
 
         std::string prefix = path + ".";
+
         for (const auto& [key, _] : config_) {
             if (key.find(prefix) == 0) {
                 return true;
@@ -355,6 +354,7 @@ namespace brazier {
         std::lock_guard<std::mutex> lock(mutex_);
 
         std::vector<std::string> toRemove;
+
         for (const auto& [key, _] : config_) {
             if (key == path || key.find(path + ".") == 0) {
                 toRemove.push_back(key);
@@ -370,7 +370,7 @@ namespace brazier {
         }
 
         if (autoSave_) {
-            save();
+            saveLocked();
         }
 
         return true;
@@ -380,8 +380,10 @@ namespace brazier {
         std::lock_guard<std::mutex> lock(mutex_);
 
         std::vector<std::string> keys;
+
         if (prefix.empty()) {
             keys.reserve(config_.size());
+
             for (const auto& [key, _] : config_) {
                 keys.push_back(key);
             }
@@ -397,29 +399,11 @@ namespace brazier {
         return keys;
     }
 
-    void ConfigManager::initGlobal(const std::string& filepath)
-    {
-        auto configDriver = std::make_shared<brazier::FileDriver>();
-        configDriver->setRootPath("./");
-        configDriver->initAsync();
-
-        g_global_config = std::make_unique<ConfigManager>(filepath, configDriver);
-        g_global_config->load();
-    }
-
-    ConfigManager& ConfigManager::getGlobal()
-    {
-        if (!g_global_config) {
-            throw std::runtime_error("Global config is not initialized. Call initGlobal() first.");
-        }
-        return *g_global_config;
-    }
-
-    template std::string ConfigManager::getNested<std::string>(const std::string&, const std::string&);
-    template int ConfigManager::getNested<int>(const std::string&, const int&);
-    template bool ConfigManager::getNested<bool>(const std::string&, const bool&);
-    template double ConfigManager::getNested<double>(const std::string&, const double&);
-    template json ConfigManager::getNested<json>(const std::string&, const json&);
+    template std::string ConfigManager::getNested<std::string>(const std::string&, const std::string&) const;
+    template int ConfigManager::getNested<int>(const std::string&, const int&) const;
+    template bool ConfigManager::getNested<bool>(const std::string&, const bool&) const;
+    template double ConfigManager::getNested<double>(const std::string&, const double&) const;
+    template json ConfigManager::getNested<json>(const std::string&, const json&) const;
 
     template void ConfigManager::setNested<std::string>(const std::string&, const std::string&);
     template void ConfigManager::setNested<int>(const std::string&, const int&);
