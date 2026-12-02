@@ -17,6 +17,8 @@
 #include "../include/brazier/Http"
 #include "../include/brazier/Engine.hpp"
 
+void registerTestRoutes();
+
 extern std::shared_ptr<brazier::Server> g_test_server;
 extern std::atomic<bool> g_server_ready;
 extern std::thread g_server_thread;

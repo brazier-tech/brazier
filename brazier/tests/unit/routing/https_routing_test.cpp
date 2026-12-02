@@ -59,6 +59,39 @@ namespace {
 
     constexpr int kClientTimeoutSec = 10;
 
+    class TestController : public brazier::Controller {
+    public:
+        using Request = http::request<http::string_body>;
+        using Response = http::response<http::string_body>;
+
+        net::awaitable<void> show(const Request&, Response& res, const Params&) override {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "text/plain");
+            res.body() = "TestController show method called";
+            co_return;
+        }
+
+        net::awaitable<void> json_response(const Request&, Response& res, const Params&) {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "application/json");
+            res.body() = R"({"status":"success","message":"JSON response from TestController"})";
+            co_return;
+        }
+
+        net::awaitable<void> echo_post(const Request& req, Response& res, const Params&) {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "application/json");
+            res.body() = req.body();
+            co_return;
+        }
+    };
+}
+
+void registerTestRoutes() {
+    auto controller = std::make_shared<TestController>();
+    R(GET, "/test", controller, show);
+    R(GET, "/test/json", controller, json_response);
+    R(POST, "/test/echo", controller, echo_post);
 }
 
 template <typename AsyncOp>

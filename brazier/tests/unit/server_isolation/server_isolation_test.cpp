@@ -22,9 +22,11 @@ TEST_F(ServerConfigTest, EachHttpsServerReadsItsOwnEndpoint) {
     brazier::ConfigManager second("config_test.json");
     first.set("https_server.port", 8123);
     second.set("https_server.port", 8234);
-    brazier::HttpsServer a(first), b(second);
-    EXPECT_EQ(a.getPort(), 8123);
-    EXPECT_EQ(b.getPort(), 8234);
+    brazier::HttpsServer firstServer(first);
+    brazier::HttpsServer secondServer(second);
+
+    EXPECT_EQ(firstServer.getPort(), 8123);
+    EXPECT_EQ(secondServer.getPort(), 8234);
 }
 
 TEST_F(ServerConfigTest, InitializeReadsTheLimitsOfEachServer) {
@@ -32,11 +34,14 @@ TEST_F(ServerConfigTest, InitializeReadsTheLimitsOfEachServer) {
     first.set("protocol.max_connections_testing", 7);
     second.set("protocol.max_connections_testing", 13);
 
-    brazier::HttpsServer a("127.0.0.1", 0, &first), b("127.0.0.1", 0, &second);
-    ASSERT_TRUE(a.initialize());
-    ASSERT_TRUE(b.initialize());
-    EXPECT_EQ(a.getMaxConnections(), 7);
-    EXPECT_EQ(b.getMaxConnections(), 13);
+    brazier::HttpsServer firstServer("127.0.0.1", 0, &first);
+    brazier::HttpsServer secondServer("127.0.0.1", 0, &second);
+
+    ASSERT_TRUE(firstServer.initialize());
+    ASSERT_TRUE(secondServer.initialize());
+
+    EXPECT_EQ(firstServer.getMaxConnections(), 7);
+    EXPECT_EQ(secondServer.getMaxConnections(), 13);
 }
 
 TEST_F(ServerConfigTest, UsesDefaultPortWhenConfigHasNoPort) {
@@ -45,11 +50,42 @@ TEST_F(ServerConfigTest, UsesDefaultPortWhenConfigHasNoPort) {
     EXPECT_EQ(server.getPort(), 8443);
 }
 
+TEST_F(ServerConfigTest, InvalidPortsAreRejectedBeforeBinding) {
+    for (const auto& value : {nlohmann::json(-1), nlohmann::json(65536), nlohmann::json(70000), nlohmann::json(1.5), nlohmann::json("invalid")}) {
+        first.set("server.port", value);
+        first.set("https_server.port", value);
+        EXPECT_THROW(brazier::Server{first}, std::invalid_argument);
+        EXPECT_THROW(brazier::HttpsServer{first}, std::invalid_argument);
+    }
+}
+
+TEST_F(ServerConfigTest, PortRangeIncludesBothBoundaries) {
+    first.set("server.port", 0);
+    first.set("https_server.port", 65535);
+    EXPECT_EQ(first.getPort("server.port", 8080), 0);
+    EXPECT_EQ(first.getPort("https_server.port", 8443), 65535);
+}
+
+TEST_F(ServerConfigTest, ExplicitEndpointsAllowAnOwnedFallbackConfig) {
+    brazier::Server http("127.0.0.1", 0);
+    brazier::HttpsServer https("127.0.0.1", 0);
+    EXPECT_NE(http.getPort(), 0);
+    EXPECT_EQ(https.getHost(), "127.0.0.1");
+}
+
+TEST_F(ServerConfigTest, TemporaryConfigsCannotBeBorrowed) {
+    EXPECT_FALSE((std::is_constructible_v<brazier::Server, brazier::ConfigManager&&>));
+    EXPECT_FALSE((std::is_constructible_v<brazier::HttpsServer, brazier::ConfigManager&&>));
+}
+
 class ConfigFileTest : public TestBase {
 protected:
     // The Windows relative-path tests resolve paths on the working drive.
     const std::filesystem::path root = createTempDir(std::filesystem::current_path());
-    void TearDown() override { std::filesystem::remove_all(root); }
+
+    void TearDown() override {
+        std::filesystem::remove_all(root);
+    }
 };
 
 TEST_F(ConfigFileTest, AbsoluteConfigPathsRemainIndependentAfterSaveAndReload) {
@@ -58,7 +94,8 @@ TEST_F(ConfigFileTest, AbsoluteConfigPathsRemainIndependentAfterSaveAndReload) {
     std::ofstream(firstPath) << R"({"name":"first"})";
     std::ofstream(secondPath) << R"({"name":"second"})";
 
-    brazier::ConfigManager first(firstPath.string()), second(secondPath.string());
+    brazier::ConfigManager first(firstPath.string());
+    brazier::ConfigManager second(secondPath.string());
     EXPECT_EQ(first.get("name", ""), "first");
     EXPECT_EQ(second.get("name", ""), "second");
     first.set("name", "updated");
@@ -90,73 +127,6 @@ TEST_F(ConfigFileTest, SuppliedDriverLoadsConfigRelativeToItsRoot) {
     EXPECT_EQ(config.get("name", ""), "custom");
 }
 
-class ServerStorageTest : public TestBase {
-protected:
-    const std::filesystem::path root = createTempDir();
-    void TearDown() override { std::filesystem::remove_all(root); }
-};
-
-TEST_F(ServerStorageTest, SameDriverNameUsesDifferentDirectories) {
-    brazier::ConfigManager first("config_test.json"), second("config_test.json");
-    first.set("filesystem.drivers.local.root", (root / "one").string());
-    second.set("filesystem.drivers.local.root", (root / "two").string());
-    first.set<std::string>("filesystem.default", "local");
-    second.set<std::string>("filesystem.default", "local");
-
-    brazier::Server a("127.0.0.1", 0, &first), b("127.0.0.1", 0, &second);
-    ASSERT_TRUE(a.initialize());
-    ASSERT_TRUE(b.initialize());
-    brazier::Filesystem left(a.storage()), right(b.storage());
-    left.put("test.txt", "one");
-    right.put("test.txt", "two");
-    EXPECT_EQ(left.get("test.txt"), "one");
-    EXPECT_EQ(right.get("test.txt"), "two");
-}
-
-TEST_F(ServerStorageTest, HttpsServersKeepTheirDefaultDriversSeparate) {
-    brazier::ConfigManager first("config_test.json"), second("config_test.json");
-    first.set("filesystem.drivers.local.root", (root / "one").string());
-    second.set("filesystem.drivers.local.root", (root / "two").string());
-
-    brazier::HttpsServer a("127.0.0.1", 0, &first), b("127.0.0.1", 0, &second);
-    ASSERT_TRUE(a.initialize());
-    ASSERT_TRUE(b.initialize());
-    brazier::Filesystem left(a.storage()), right(b.storage());
-    left.put("test.txt", "one");
-    right.put("test.txt", "two");
-    EXPECT_EQ(left.get("test.txt"), "one");
-    EXPECT_EQ(right.get("test.txt"), "two");
-    EXPECT_NE(a.storage().getDefaultDriver(), b.storage().getDefaultDriver());
-}
-
-TEST_F(ServerConfigTest, InvalidPortsAreRejectedBeforeBinding) {
-    for (const auto& value : {nlohmann::json(-1), nlohmann::json(65536), nlohmann::json(70000), nlohmann::json(1.5), nlohmann::json("invalid")}) {
-        first.set("server.port", value);
-        first.set("https_server.port", value);
-        EXPECT_THROW(brazier::Server{first}, std::invalid_argument);
-        EXPECT_THROW(brazier::HttpsServer{first}, std::invalid_argument);
-    }
-}
-
-TEST_F(ServerConfigTest, PortRangeIncludesBothBoundaries) {
-    first.set("server.port", 0);
-    first.set("https_server.port", 65535);
-    EXPECT_EQ(first.getPort("server.port", 8080), 0);
-    EXPECT_EQ(first.getPort("https_server.port", 8443), 65535);
-}
-
-TEST_F(ServerConfigTest, ExplicitEndpointsAllowAnOwnedFallbackConfig) {
-    brazier::Server http("127.0.0.1", 0);
-    brazier::HttpsServer https("127.0.0.1", 0);
-    EXPECT_NE(http.getPort(), 0);
-    EXPECT_EQ(https.getHost(), "127.0.0.1");
-}
-
-TEST_F(ServerConfigTest, TemporaryConfigsCannotBeBorrowed) {
-    EXPECT_FALSE((std::is_constructible_v<brazier::Server, brazier::ConfigManager&&>));
-    EXPECT_FALSE((std::is_constructible_v<brazier::HttpsServer, brazier::ConfigManager&&>));
-}
-
 #ifdef _WIN32
 TEST_F(ConfigFileTest, RootRelativeWindowsPathLoadsTheRequestedFile) {
     const auto path = root / "config.json";
@@ -179,3 +149,57 @@ TEST_F(ConfigFileTest, DriveRelativeWindowsPathKeepsItsDrive) {
     EXPECT_EQ(config.get("name", ""), "drive-relative");
 }
 #endif
+
+class ServerStorageTest : public TestBase {
+protected:
+    const std::filesystem::path root = createTempDir();
+
+    void TearDown() override {
+        std::filesystem::remove_all(root);
+    }
+};
+
+TEST_F(ServerStorageTest, HttpServersKeepTheirDefaultDriversSeparate) {
+    brazier::ConfigManager first("config_test.json");
+    brazier::ConfigManager second("config_test.json");
+    first.set("filesystem.drivers.local.root", (root / "one").string());
+    second.set("filesystem.drivers.local.root", (root / "two").string());
+    first.set<std::string>("filesystem.default", "local");
+    second.set<std::string>("filesystem.default", "local");
+
+    brazier::Server firstServer("127.0.0.1", 0, &first);
+    brazier::Server secondServer("127.0.0.1", 0, &second);
+
+    ASSERT_TRUE(firstServer.initialize());
+    ASSERT_TRUE(secondServer.initialize());
+
+    brazier::Filesystem firstFiles(firstServer.storage());
+    brazier::Filesystem secondFiles(secondServer.storage());
+    firstFiles.put("test.txt", "one");
+    secondFiles.put("test.txt", "two");
+
+    EXPECT_EQ(firstFiles.get("test.txt"), "one");
+    EXPECT_EQ(secondFiles.get("test.txt"), "two");
+}
+
+TEST_F(ServerStorageTest, HttpsServersKeepTheirDefaultDriversSeparate) {
+    brazier::ConfigManager first("config_test.json");
+    brazier::ConfigManager second("config_test.json");
+    first.set("filesystem.drivers.local.root", (root / "one").string());
+    second.set("filesystem.drivers.local.root", (root / "two").string());
+
+    brazier::HttpsServer firstServer("127.0.0.1", 0, &first);
+    brazier::HttpsServer secondServer("127.0.0.1", 0, &second);
+
+    ASSERT_TRUE(firstServer.initialize());
+    ASSERT_TRUE(secondServer.initialize());
+
+    brazier::Filesystem firstFiles(firstServer.storage());
+    brazier::Filesystem secondFiles(secondServer.storage());
+    firstFiles.put("test.txt", "one");
+    secondFiles.put("test.txt", "two");
+
+    EXPECT_EQ(firstFiles.get("test.txt"), "one");
+    EXPECT_EQ(secondFiles.get("test.txt"), "two");
+    EXPECT_NE(firstServer.storage().getDefaultDriver(), secondServer.storage().getDefaultDriver());
+}

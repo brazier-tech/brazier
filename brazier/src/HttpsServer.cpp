@@ -99,7 +99,13 @@ bool brazier::HttpsServer::initialize() {
         initializeConnections();
         RouterRegisterer::init(*io_contexts_[0]);
 
-        Logger::log("HTTPS server initialized on " + host_ + ":" + std::to_string(port_) + " [TLS, io_contexts=" + std::to_string(io_count) + ", acceptors=" + std::to_string(acceptors_.size()) + ", dispatch=" + (split_accept ? "round-robin" : "SO_REUSEPORT") + ", SO_REUSEPORT=" + (platform::has_reuse_port() ? "yes" : "no") + ", TCP_DEFER_ACCEPT=" + (platform::has_defer_accept() ? "yes" : "no") + "]", "SUCCESS");
+        const std::string message = "HTTPS server initialized on " + host_ + ":" + std::to_string(port_)
+            + " [TLS, io_contexts=" + std::to_string(io_count)
+            + ", acceptors=" + std::to_string(acceptors_.size())
+            + ", dispatch=" + (split_accept ? "round-robin" : "SO_REUSEPORT")
+            + ", SO_REUSEPORT=" + (platform::has_reuse_port() ? "yes" : "no")
+            + ", TCP_DEFER_ACCEPT=" + (platform::has_defer_accept() ? "yes" : "no") + "]";
+        Logger::log(message, "SUCCESS");
         return true;
     }
     catch (const std::exception& e) {

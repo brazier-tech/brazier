@@ -34,7 +34,11 @@ namespace fs = std::filesystem;
 
 class TestBase : public ::testing::Test {
 protected:
-    fs::path createTempDir(const fs::path& parent = fs::temp_directory_path()) {
+    fs::path createTempDir() {
+        return createTempDir(fs::temp_directory_path());
+    }
+
+    fs::path createTempDir(const fs::path& parent) {
         static std::random_device rd;
         static std::mt19937 gen(rd());
         static std::uniform_int_distribution<> dist(100000, 999999);
