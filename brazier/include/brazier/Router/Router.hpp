@@ -35,8 +35,8 @@ namespace brazier {
     /**
      * @brief Describes an HTTP route independently of a Router instance.
      *
-     * Pass a definition to Router::add() to register the route with that
-     * Router instance.
+     * Create a definition with R(...) or CORS(...), then register it with a
+     * Router instance using Router::add() or Router::operator<<().
      */
     struct RouteDefinition {
         /** @brief HTTP method handled by the route. */
@@ -54,6 +54,12 @@ namespace brazier {
         std::function<boost::asio::awaitable<void>(const Request&, Response&, const Params&)> handler;
     };
 
+    /**
+     * @brief Stores and dispatches HTTP routes for one server instance.
+     *
+     * Each Router owns its own route collection. Register route definitions
+     * with this object; no route state is shared with other Router instances.
+     */
     class Router {
         using Request = http::request<http::string_body>;
         using Response = http::response<http::string_body>;
@@ -72,6 +78,15 @@ namespace brazier {
         void add(RouteDefinition route);
 
         /**
+         * @brief Registers a route definition and returns this Router for chaining.
+         * @param route Route method, path pattern, and handler to register.
+         * @return A reference to this Router instance.
+         *
+         * This allows multiple definitions to be registered in one expression.
+         */
+        Router& operator<<(RouteDefinition route);
+
+        /**
          * @brief Registers a route with this Router instance.
          * @param method HTTP method handled by the route.
          * @param path Path pattern matched against the request target.
@@ -85,7 +100,9 @@ namespace brazier {
          * @param res Response to populate.
          * @return An awaitable that completes when request handling finishes.
          *
-         * If no route matches, the response is set to HTTP 404 Not Found.
+         * The request target's query string is ignored during path matching.
+         * If no route matches the method and path, the response is set to
+         * HTTP 404 Not Found.
          */
         boost::asio::awaitable<void> handle_request(const Request& req, Response& res);
     };

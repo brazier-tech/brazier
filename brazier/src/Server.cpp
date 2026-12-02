@@ -20,16 +20,12 @@
 
 #include "../include/brazier/server.hpp"
 
-brazier::Server::Server(const std::string& host, unsigned short port)
-    : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port))
-    , port_(port), host_(host) {
+brazier::Server::Server(const std::string& host, std::uint16_t port) : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)) , port_(port), host_(host) {
     acceptor_.set_option(tcp::acceptor::reuse_address(true));
     work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
 }
 
-brazier::Server::Server(const std::string& host, unsigned short port, Router routes)
-    : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port))
-    , port_(port), host_(host), router_(std::move(routes)) {
+brazier::Server::Server(const std::string& host, std::uint16_t port, Router routes) : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)), port_(port), host_(host), router_(std::move(routes)) {
     acceptor_.set_option(tcp::acceptor::reuse_address(true));
     work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
 }
@@ -57,8 +53,6 @@ bool brazier::Server::initialize() {
         }
 
         initializeConnections();
-        RouterRegisterer::init(io_);
-
         Logger::log("Server initialized on " + host_ + ":" + std::to_string(port_), "SUCCESS");
         return true;
     }
@@ -118,7 +112,7 @@ void brazier::Server::stop() {
     Logger::log("Server stopped", "INFO");
 }
 
-unsigned short brazier::Server::getPort() const { return port_; }
+std::uint16_t brazier::Server::getPort() const { return port_; }
 const std::string& brazier::Server::getHost() const { return host_; }
 
 void brazier::Server::initializeConnections() {

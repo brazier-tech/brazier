@@ -63,13 +63,34 @@ public:
     }
 };
 
+class RouterIsolationController : public brazier::Controller {
+public:
+    boost::asio::awaitable<void> route_a(const Request&, Response& res, const Params&) {
+        res.result(http::status::ok);
+        res.body() = "route A";
+        co_return;
+    }
+
+    boost::asio::awaitable<void> route_b(const Request&, Response& res, const Params&) {
+        res.result(http::status::ok);
+        res.body() = "route B";
+        co_return;
+    }
+
+    boost::asio::awaitable<void> isolated(const Request&, Response& res, const Params&) {
+        res.result(http::status::ok);
+        res.body() = "isolated route";
+        co_return;
+    }
+};
+
 brazier::Router BuildHttpRoutingTestRouter() {
     brazier::Router router;
     auto test_controller = std::make_shared<TestController>();
 
-    router.add(R(GET, "/test", test_controller, show));
-    router.add(R(GET, "/test/json", test_controller, json_response));
-    router.add(R(POST, "/test/echo", test_controller, echo_post));
+    router << R(GET, "/test", test_controller, show)
+           << R(GET, "/test/json", test_controller, json_response)
+           << R(POST, "/test/echo", test_controller, echo_post);
 
     return router;
 }
@@ -122,19 +143,10 @@ bool RoutingTest::server_available_ = false;
 TEST(RouterIsolationTest, RouteCollectionsAreIndependent) {
     brazier::Router router_a;
     brazier::Router router_b;
+    auto controller = std::make_shared<RouterIsolationController>();
 
-    router_a.add(RouteDefinition{http::verb::get, "/a",
-        [](const Request&, Response& response, const Params&) -> boost::asio::awaitable<void> {
-            response.result(http::status::ok);
-            response.body() = "route A";
-            co_return;
-        }});
-    router_b.add(http::verb::get, "/b",
-        [](const Request&, Response& response, const Params&) -> boost::asio::awaitable<void> {
-            response.result(http::status::ok);
-            response.body() = "route B";
-            co_return;
-        });
+    router_a << R(GET, "/a", controller, route_a);
+    router_b << R(GET, "/b", controller, route_b);
 
     const auto dispatch = [](brazier::Router& router, const std::string& target) {
         boost::asio::io_context io;
@@ -161,12 +173,8 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
     probe.close();
 
     brazier::Router isolated_routes;
-    isolated_routes.add(http::verb::get, "/isolated",
-        [](const Request&, Response& response, const Params&) -> boost::asio::awaitable<void> {
-            response.result(http::status::ok);
-            response.body() = "isolated route";
-            co_return;
-        });
+    auto controller = std::make_shared<RouterIsolationController>();
+    isolated_routes << R(GET, "/isolated", controller, isolated);
 
     struct ServerGuard {
         std::shared_ptr<brazier::Server> server;

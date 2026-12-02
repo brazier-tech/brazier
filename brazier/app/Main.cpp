@@ -30,7 +30,7 @@ int main() {
         auto benchmark_controller = std::make_shared<BenchmarkController>();
         brazier::Router routes;
 
-        routes.add(R(GET, "/test", benchmark_controller, test));
+        routes << R(GET, "/test", benchmark_controller, test);
 
         brazier::ConfigManager::initGlobal("config_test.json");
         brazier::ConfigManager::getGlobal().setAutoSave(false);

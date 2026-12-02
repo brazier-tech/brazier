@@ -22,27 +22,17 @@
 #include <memory>
 #include "Router.hpp"
 #include "WSRouter.hpp"
-#include <boost/asio/io_context.hpp>
 #include "types.hpp"
 
 namespace brazier {
-
-    class RouterRegisterer {
-        using Request = http::request<http::string_body>;
-        using Response = http::response<http::string_body>;
-        using Params = std::unordered_map<std::string, std::string>;
-
-    public:
-        static void init(boost::asio::io_context& io);
-    };
 
     /**
      * @brief Creates a route definition for a controller handler.
      * @param method HTTP method handled by the route.
      * @param path Route path pattern.
-     * @param controller Shared controller object that owns the handler.
+     * @param controller Shared controller pointer captured by the generated handler.
      * @param handler Controller method invoked when the route matches.
-     * @return A RouteDefinition to register with Router::add().
+     * @return A RouteDefinition to register with Router::add() or Router::operator<<().
      * @def R(method, path, controller, handler)
      */
     #define R(method, path, controller, handler) \
@@ -53,8 +43,8 @@ namespace brazier {
     /**
      * @brief Creates an OPTIONS route definition that applies controller CORS handling.
      * @param path Route path pattern.
-     * @param controller Shared controller object whose setCors() method is called.
-     * @return An OPTIONS RouteDefinition to register with Router::add().
+     * @param controller Shared controller pointer captured by the generated handler.
+     * @return An OPTIONS RouteDefinition to register with Router::add() or Router::operator<<().
      * @def CORS(path, controller)
      */
     #define CORS(path, controller) \
@@ -63,12 +53,28 @@ namespace brazier {
                 co_return; \
             }}
 
+    /**
+     * @brief Registers a WebSocket route and its connection handler.
+     * @param path Route path pattern.
+     * @param controller Shared controller object that owns the handler.
+     * @param handler Controller method invoked when a connection matches.
+     * @def WS_R(path, controller, handler)
+     */
     #define WS_R(path, controller, handler) \
         brazier::WebSocketRouter::instance().add_route(path, \
             [controller](std::shared_ptr<brazier::WebSocketSession> session, const brazier::Params& params) { \
                 controller->handler(session, params); \
             })
 
+    /**
+     * @brief Sets the text-message handler on the WebSocket route matching path.
+     * @param path Path used to locate a registered route.
+     * @param controller Shared controller pointer captured by the generated handler.
+     * @param handler Controller method invoked for text messages.
+     *
+     * If no route matches path, this macro does nothing.
+     * @def WS_MSG(path, controller, handler)
+     */
     #define WS_MSG(path, controller, handler) \
         { \
             brazier::Params dummy_params; \
@@ -81,6 +87,15 @@ namespace brazier {
             } \
         } 
 
+    /**
+     * @brief Sets the binary-message handler on the WebSocket route matching path.
+     * @param path Path used to locate a registered route.
+     * @param controller Shared controller pointer captured by the generated handler.
+     * @param handler Controller method invoked for binary messages.
+     *
+     * If no route matches path, this macro does nothing.
+     * @def WS_BIN(path, controller, handler)
+     */
     #define WS_BIN(path, controller, handler) \
         { \
             brazier::Params dummy_params; \
@@ -92,6 +107,15 @@ namespace brazier {
             } \
         }
 
+    /**
+     * @brief Sets the close handler on the WebSocket route matching path.
+     * @param path Path used to locate a registered route.
+     * @param controller Shared controller pointer captured by the generated handler.
+     * @param handler Controller method invoked when the session closes.
+     *
+     * If no route matches path, this macro does nothing.
+     * @def WS_CLOSE(path, controller, handler)
+     */
     #define WS_CLOSE(path, controller, handler) \
         { \
             brazier::Params dummy_params; \
@@ -103,6 +127,15 @@ namespace brazier {
             } \
         }
 
+    /**
+     * @brief Sets the error handler on the WebSocket route matching path.
+     * @param path Path used to locate a registered route.
+     * @param controller Shared controller pointer captured by the generated handler.
+     * @param handler Controller method invoked when a session error occurs.
+     *
+     * If no route matches path, this macro does nothing.
+     * @def WS_ERR(path, controller, handler)
+     */
     #define WS_ERR(path, controller, handler) \
         { \
             brazier::Params dummy_params; \
@@ -114,24 +147,51 @@ namespace brazier {
             } \
         }
 
+    /**
+     * @brief Sets the process-wide fallback text-message handler.
+     * @param controller Shared controller pointer captured by the generated handler.
+     * @param handler Controller method invoked when a route has no text handler,
+     *     or when no route matches.
+     * @def WS_G_MSG(controller, handler)
+     */
     #define WS_G_MSG(controller, handler) \
         brazier::WebSocketRouter::instance().set_global_message_handler( \
             [controller](const std::string& msg, std::shared_ptr<brazier::WebSocketSession> session) { \
                 controller->handler(msg, session); \
             })
 
+    /**
+     * @brief Sets the process-wide fallback binary-message handler.
+     * @param controller Shared controller pointer captured by the generated handler.
+     * @param handler Controller method invoked when a route has no binary handler,
+     *     or when no route matches.
+     * @def WS_G_BIN(controller, handler)
+     */
     #define WS_G_BIN(controller, handler) \
         brazier::WebSocketRouter::instance().set_global_binary_handler( \
             [controller](std::vector<uint8_t>&& data, std::shared_ptr<brazier::WebSocketSession> session) { \
                 controller->handler(std::move(data), session); \
             })
 
+    /**
+     * @brief Sets the process-wide close handler.
+     * @param controller Shared controller pointer captured by the generated handler.
+     * @param handler Controller method invoked when a session closes.
+     * @def WS_G_CLOSE(controller, handler)
+     */
     #define WS_G_CLOSE(controller, handler) \
         brazier::WebSocketRouter::instance().set_global_close_handler( \
             [controller](std::shared_ptr<brazier::WebSocketSession> session) { \
                 controller->handler(session); \
             })
 
+    /**
+     * @brief Sets the process-wide fallback error handler.
+     * @param controller Shared controller pointer captured by the generated handler.
+     * @param handler Controller method invoked when a route has no error handler,
+     *     or when no route matches.
+     * @def WS_G_ERR(controller, handler)
+     */
     #define WS_G_ERR(controller, handler) \
         brazier::WebSocketRouter::instance().set_global_error_handler( \
             [controller](const std::string& error, std::shared_ptr<brazier::WebSocketSession> session) { \

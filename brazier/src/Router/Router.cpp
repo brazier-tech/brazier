@@ -26,6 +26,11 @@ void Router::add(RouteDefinition route) {
     add(route.method, route.path, std::move(route.handler));
 }
 
+Router& Router::operator<<(RouteDefinition route) {
+    add(std::move(route));
+    return *this;
+}
+
 void Router::add(http::verb method, const std::string& path, Handler handler) {
     routes_[method].emplace_back(path, std::move(handler));
 }

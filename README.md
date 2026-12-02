@@ -279,12 +279,12 @@ Path parameters are made available to the handler.
 ### 3. RouterRegisterer
 
 Simplifies route declaration through macros.
-Provides the `init()` entry point for initializing routing-related services with the server's Boost.Asio `io_context`.
+Provides macros for declaring HTTP routes and registering WebSocket connection and event handlers.
 
 ### 4. RouteDefinition
 
 Describes an HTTP route by its method, path, and asynchronous handler. 
-The `R(...)` and `CORS(...)` macros create `RouteDefinition` objects, which are registered with a `Router` instance using `router.add(...)`.
+The `R(...)` and `CORS(...)` macros create `RouteDefinition` objects, which are registered with a `Router` instance using `router.add(...)` or `router_1 << R(...)`.
 
 ### Router Definition
 
@@ -295,29 +295,33 @@ router.add(definition);
 
 ### Route registration
 
+Routes can be registered using the overloaded `operator<<`. The equivalent `router.add(...)` method is also available.
+
 ```cpp
 auto userController = std::make_shared<UserController>();
 brazier::Router router;
     
 // Basic routes
-router.add(R(GET, "/api/users", userController, getUsers));
-router.add(R(POST, "/api/users", userController, createUser));
+router << R(GET, "/api/users", userController, getUsers)
+       << R(POST, "/api/users", userController, createUser);
     
 // Parameterized routes
-router.add(R(GET, "/api/users/:id", userController, getUserById));
-router.add(R(PUT, "/api/users/:id", userController, updateUser));
-router.add(R(DELETE_, "/api/users/:id", userController, deleteUser));
+router << R(GET, "/api/users/:id", userController, getUserById)
+       << R(PUT, "/api/users/:id", userController, updateUser)
+       << R(DELETE, "/api/users/:id", userController, deleteUser);
     
 // Nested parameters
-router.add(R(GET, "/api/users/:userId/posts/:postId", userController, getUserPost));
+router << R(GET, "/api/users/:userId/posts/:postId", userController, getUserPost);
     
 // CORS for API endpoints
-router.add(CORS("/api/users", userController));
-router.add(CORS("/api/users/:id", userController));
+router << CORS("/api/users", userController)
+       << CORS("/api/users/:id", userController));
 
 // Pass the configured router to the server
 brazier::Server server("0.0.0.0", 3501, router);
 ```
+
+For example, `router.add(R(GET, "/api/users/:id", userController, getUserById));` can be used instead of `router << R(...)`.
 
 ### Breaking change: upgrading to instance-based routing
 
