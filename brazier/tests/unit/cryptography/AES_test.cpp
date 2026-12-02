@@ -163,19 +163,23 @@ TEST_F(AES256TestFixture, EncryptWithInvalidIVThrows) {
     EXPECT_THROW(AES256::encrypt("test", key_, invalidIV), std::runtime_error);
 }
 
-TEST_F(AES256TestFixture, DecryptWithWrongKeyThrows) {
-    std::string plaintext = "secret";
-    std::string wrongKey = AES256::generateKey();
+TEST_F(AES256TestFixture, DecryptWithWrongKeyAndInvalidPaddingThrows) {
+    // These fixed inputs give invalid padding when decrypted with wrongKey.
+    const std::string key(AES256::KEY_SIZE, 'k');
+    const std::string wrongKey(AES256::KEY_SIZE, 'w');
+    const std::string iv(AES256::BLOCK_SIZE, 'i');
+    const std::string ciphertext = AES256::encrypt("secret", key, iv);
 
-    std::string ciphertext = AES256::encrypt(plaintext, key_, iv_);
-    EXPECT_THROW(AES256::decrypt(ciphertext, wrongKey, iv_), std::runtime_error);
+    EXPECT_THROW(AES256::decrypt(ciphertext, wrongKey, iv), std::runtime_error);
 }
 
-TEST_F(AES256TestFixture, DecryptWithWrongIVThrows) {
-    std::string plaintext = "secret";
-    std::string wrongIV = AES256::generateIV();
+TEST_F(AES256TestFixture, DecryptWithInvalidPaddingThrows) {
+    const std::string ciphertext = AES256::encrypt("secret", key_, iv_);
+    ASSERT_EQ(ciphertext.size(), AES256::BLOCK_SIZE);
+    std::string wrongIV = iv_;
+    // For this single block, changing the last IV byte breaks the padding.
+    wrongIV.back() ^= 1;
 
-    std::string ciphertext = AES256::encrypt(plaintext, key_, iv_);
     EXPECT_THROW(AES256::decrypt(ciphertext, key_, wrongIV), std::runtime_error);
 }
 
@@ -263,11 +267,12 @@ TEST_F(AES256TestFixture, EncryptMessageInvalidKeyThrows) {
     EXPECT_THROW(AES256::encryptMessage("test", invalidKey), std::runtime_error);
 }
 
-TEST_F(AES256TestFixture, DecryptMessageWrongKeyThrows) {
-    std::string message = "Hello";
-    std::string wrongKey = AES256::generateKey();
+TEST_F(AES256TestFixture, DecryptMessageWithWrongKeyAndInvalidPaddingThrows) {
+    const std::string key(AES256::KEY_SIZE, 'k');
+    const std::string wrongKey(AES256::KEY_SIZE, 'w');
+    const std::string iv(AES256::BLOCK_SIZE, 'i');
+    const std::string encrypted = iv + AES256::encrypt("secret", key, iv);
 
-    std::string encrypted = AES256::encryptMessage(message, key_);
     EXPECT_THROW(AES256::decryptMessage(encrypted, wrongKey), std::runtime_error);
 }
 
