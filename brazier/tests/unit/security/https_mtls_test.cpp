@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include <gtest/gtest.h>
@@ -71,10 +59,9 @@ namespace {
         ssl::context    ctx;
         std::unique_ptr<ssl::stream<beast::tcp_stream>> stream;
 
-        explicit MtlsClient(const std::string& cert = "",
-            const std::string& key = "")
-            : ctx(ssl::context::tls_client) {
+        explicit MtlsClient(const std::string& cert = "", const std::string& key = "") : ctx(ssl::context::tls_client) {
             ctx.set_verify_mode(ssl::verify_none);
+
             if (!cert.empty() && !key.empty()) {
                 ctx.use_certificate_chain_file(cert);
                 ctx.use_private_key_file(key, ssl::context::pem);
@@ -87,11 +74,9 @@ namespace {
                     ssl::stream<beast::tcp_stream>>(io, ctx);
 
                 tcp::resolver resolver(io);
-                auto results = resolver.resolve(
-                    "127.0.0.1", std::to_string(kMtlsPort));
+                auto results = resolver.resolve("127.0.0.1", std::to_string(kMtlsPort));
 
-                beast::get_lowest_layer(*stream).expires_after(
-                    std::chrono::seconds(timeout_sec));
+                beast::get_lowest_layer(*stream).expires_after(std::chrono::seconds(timeout_sec));
                 beast::get_lowest_layer(*stream).connect(results);
                 beast::get_lowest_layer(*stream).expires_never();
 
@@ -110,8 +95,7 @@ namespace {
                     "Host: localhost\r\n"
                     "Connection: close\r\n"
                     "\r\n";
-                beast::get_lowest_layer(*stream).expires_after(
-                    std::chrono::seconds(kSocketTimeoutSec));
+                beast::get_lowest_layer(*stream).expires_after(std::chrono::seconds(kSocketTimeoutSec));
                 net::write(*stream, net::buffer(req));
                 return true;
             }
@@ -125,8 +109,7 @@ namespace {
             try {
                 beast::flat_buffer buffer;
                 http::response<http::string_body> res;
-                beast::get_lowest_layer(*stream).expires_after(
-                    std::chrono::seconds(timeout_sec));
+                beast::get_lowest_layer(*stream).expires_after(std::chrono::seconds(timeout_sec));
                 http::read(*stream, buffer, res);
                 return res;
             }
@@ -136,7 +119,7 @@ namespace {
         }
     };
 
-} 
+}
 
 class HttpsMtlsTest : public ::testing::Test {
 protected:
@@ -145,7 +128,7 @@ protected:
 
     static void SetUpTestSuite() {
         if (!MtlsCertsPresent()) {
-            return; 
+            return;
         }
 
         brazier::HttpsServer::TlsConfig tls;
@@ -157,8 +140,7 @@ protected:
         tls.handshake_timeout = std::chrono::seconds(3);
 
         static const brazier::ConfigManager config("config_test.json");
-        server_ = std::make_unique<brazier::HttpsServer>(
-            config, "127.0.0.1", kMtlsPort, tls);
+        server_ = std::make_unique<brazier::HttpsServer>("127.0.0.1", kMtlsPort, tls, &config);
 
         if (!server_->initialize()) {
             server_.reset();
@@ -173,6 +155,7 @@ protected:
     static void TearDownTestSuite() {
         if (server_) {
             server_->stop();
+
             if (thread_.joinable()) thread_.join();
         }
     }

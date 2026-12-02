@@ -510,6 +510,8 @@ int main() {
 
 `HttpsServer` reads its endpoint and TLS settings from the supplied configuration.
 To run another server with different settings, construct a second configuration and pass it to that server.
+Explicit-endpoint constructors take an optional config pointer last, for example `Server("127.0.0.1", 8080, &config)`.
+Omitting this pointer loads a separate `config.json` owned by that server. A supplied config must outlive the server.
 
 After initialization, `brazier::Filesystem files(server.storage())` uses the server's
 default driver. For a named driver, use `brazier::Filesystem files(server.storage(), "local")`.
@@ -532,7 +534,7 @@ tls.conf = {
 tls.handshake_timeout = std::chrono::seconds(10);
 
 brazier::ConfigManager config("config.json");
-brazier::HttpsServer api(config, "0.0.0.0", 9443, tls);
+brazier::HttpsServer api("0.0.0.0", 9443, tls, &config);
 api.initialize();
 api.run();
 ```
@@ -580,7 +582,7 @@ tls.cert_pem = fetchPemFromVault("tls/server.crt");
 tls.key_pem  = fetchPemFromVault("tls/server.key");
 
 brazier::ConfigManager config("config.json");
-brazier::HttpsServer server(config, "0.0.0.0", 8443, tls);
+brazier::HttpsServer server("0.0.0.0", 8443, tls, &config);
 server.initialize();
 ```
 

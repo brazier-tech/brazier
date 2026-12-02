@@ -22,70 +22,68 @@
 #include "../include/brazier/Http"
 #include "../include/brazier/Engine.hpp"
 #include "BenchmarkController.hpp"
+#include "main.h"
+#include <future>
 
 using namespace brazier;
 
 int main() {
     try {
+        const auto& CONF = app::configuration();
         auto benchmark_controller = std::make_shared<BenchmarkController>();
 
         R(GET, "/test", benchmark_controller, test);
 
-        brazier::ConfigManager config("config_test.json");
-        config.setAutoSave(false);
-        std::string https_server_host = config.get("https_server.host", "0.0.0.0");
-        int https_server_port = config.get("https_server.port", 8443);
-        
+        std::string https_server_host = CONF.get("https_server.host", "0.0.0.0");
+        auto https_server_port = CONF.getPort("https_server.port", 8443);
+
         brazier::Logger::log("HTTPS server: " + https_server_host + ":" + std::to_string(https_server_port), "INFO");
 
         brazier::HttpsServer::TlsConfig tls;
         tls.cert_file = "app/certs/server.crt";
         tls.key_file = "app/certs/server.key";
-        brazier::HttpsServer https_server(config, https_server_host, https_server_port, tls);
+        brazier::HttpsServer https_server(https_server_host, https_server_port, tls, &CONF);
 
-        if (!https_server.initialize()) 
+        if (!https_server.initialize())
             return 1;
-        
-        auto https_thread = std::thread([&https_server] {
-            https_server.run();
-            std::string line;
 
-            while (std::getline(std::cin, line)) {
-                if (line == "reload") {
-                    https_server.reloadTls();
-                }
-                else if (line == "quit") {
-                    https_server.stop();
-                    break;
-                }
-            }            
-            });
+        std::string server_host = CONF.get("server.host", "0.0.0.0");
+        auto server_port = CONF.getPort("server.port", 3502);
 
-        std::string server_host = config.get("server.host", "0.0.0.0");
-        int server_port = config.get("server.port", 3502);
-
-        brazier::Server http_server(config, server_host, server_port);
+        brazier::Server http_server(server_host, server_port, &CONF);
         brazier::Logger::log("HTTP server: " + server_host + ":" + std::to_string(server_port), "INFO");
 
-        if (!http_server.initialize()) 
+        if (!http_server.initialize())
             return 1;
 
-        auto http_thread = std::thread([&http_server] {
-            http_server.run();
-            std::string line;
+        auto https_task = std::async(std::launch::async, [&https_server] { https_server.run(); });
 
-            while (std::getline(std::cin, line)) {
-                if (line == "quit") {
+        try {
+            auto http_task = std::async(std::launch::async, [&http_server] { http_server.run(); });
+            std::string command;
+
+            while (std::getline(std::cin, command)) {
+                if (command == "reload")
+                    https_server.reloadTls();
+
+                if (command == "quit") {
                     http_server.stop();
                     break;
                 }
             }
-            });
 
-        http_thread.join();
+            http_task.get();
+        }
+        catch (...) {
+            https_server.stop();
+            throw;
+        }
+
+        https_server.stop();
+        https_task.get();
 
         return 0;
-    
+
     }
     catch (const std::exception& e) {
         brazier::Logger::log(std::string(e.what()), "ERROR");

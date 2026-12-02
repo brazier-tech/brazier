@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #pragma once
@@ -90,6 +78,7 @@ namespace brazier {
         };
 
     private:
+        std::unique_ptr<ConfigManager> owned_config_;
         const ConfigManager& config_;
         StorageManager storage_;
         std::chrono::seconds keep_alive_timeout_{ 60 };
@@ -149,23 +138,24 @@ namespace brazier {
          * @param config Configuration that must outlive this server.
          */
         explicit HttpsServer(const ConfigManager& config);
+        HttpsServer(ConfigManager&& config) = delete;
+        HttpsServer(const ConfigManager&& config) = delete;
         /**
          * @brief Construct an HTTPS server with an explicit listening endpoint.
-         * @param config Configuration that must outlive this server.
+         * @param config Configuration that must outlive this server, or nullptr to load an owned config.json.
          * @param host Local address to bind during initialization.
          * @param port Listening port, or zero to let the OS choose one.
          */
-        HttpsServer(const ConfigManager& config, const std::string& host, unsigned short port);
+        HttpsServer(const std::string& host, unsigned short port, const ConfigManager* config = nullptr);
 
         /**
          * @brief Construct an HTTPS server with explicit endpoint and TLS settings.
-         * @param config Configuration for other settings that must outlive this server.
+         * @param config Configuration that must outlive this server, or nullptr to load an owned config.json.
          * @param host Local address to bind during initialization.
          * @param port Listening port, or zero to let the OS choose one.
          * @param tls TLS settings used during initialization.
          */
-        HttpsServer(const ConfigManager& config, const std::string& host, unsigned short port,
-            const TlsConfig& tls);
+        HttpsServer(const std::string& host, unsigned short port, const TlsConfig& tls, const ConfigManager* config = nullptr);
 
         void setTlsConfig(const TlsConfig& tls);
 
@@ -200,9 +190,7 @@ namespace brazier {
         void configure_tls();
         void configure_ssl_ctx(ssl::context& ctx);
         void apply_ssl_conf(ssl::context& ctx);
-        void load_cert_from_memory(ssl::context& ctx,
-            const std::string& cert_pem,
-            const std::string& key_pem);
+        void load_cert_from_memory(ssl::context& ctx, const std::string& cert_pem, const std::string& key_pem);
 
         std::shared_ptr<ssl::context> get_ssl_ctx();
 
@@ -213,8 +201,7 @@ namespace brazier {
 
         net::awaitable<void> handle_connection(tcp::socket socket);
         net::awaitable<void> accept_loop(tcp::acceptor& acceptor);
-        net::awaitable<void> accept_and_dispatch(tcp::acceptor& acceptor,
-            int worker_begin);
+        net::awaitable<void> accept_and_dispatch(tcp::acceptor& acceptor, int worker_begin);
     };
 
 }

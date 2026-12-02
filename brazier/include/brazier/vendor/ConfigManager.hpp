@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #pragma once
@@ -71,8 +59,8 @@ namespace brazier {
             }
         }
 
-        void flattenJson(const std::string& prefix, const json& j,
-            std::unordered_map<std::string, std::string>& output);
+        void saveLocked();
+        void flattenJson(const std::string& prefix, const json& j, std::unordered_map<std::string, std::string>& output);
         json unflattenMap(const std::unordered_map<std::string, std::string>& map) const;
 
     public:
@@ -105,6 +93,7 @@ namespace brazier {
         T get(const std::string& key, const T& defaultValue = T{}) const {
             std::lock_guard<std::mutex> lock(mutex_);
             auto it = config_.find(key);
+
             if (it != config_.end()) {
                 try {
                     return fromString<T>(it->second);
@@ -138,12 +127,32 @@ namespace brazier {
             return get<std::string>(key, std::string(defaultValue, N - 1));
         }
 
+        /**
+         * @brief Read a TCP port, including zero for an automatically assigned port.
+         * @param key Setting name.
+         * @param defaultValue Port used when the setting is absent.
+         * @return A port in the range 0 to 65535.
+         * @throws std::invalid_argument If the setting is not an integer in range.
+         */
+        unsigned short getPort(const std::string& key, unsigned short defaultValue) const {
+            const auto value = getJson(key);
+
+            if (value.is_object() && value.empty())
+                return defaultValue;
+
+            if (!value.is_number_integer() || value < 0 || value > 65535)
+                throw std::invalid_argument("Invalid TCP port: " + key);
+
+            return value.get<unsigned short>();
+        }
+
         template<typename T>
         void set(const std::string& key, const T& value) {
             std::lock_guard<std::mutex> lock(mutex_);
             config_[key] = toString(value);
+
             if (autoSave_) {
-                save();
+                saveLocked();
             }
         }
 
