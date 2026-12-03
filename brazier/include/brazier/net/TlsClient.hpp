@@ -36,42 +36,23 @@ namespace brazier {
 
     /**
      * @class TlsClient
-     * @brief Asynchronous TLS client for a single host/port.
+     * @brief Coroutine-based asynchronous TLS client.
      *
      * @details
-     * TlsClient performs non-blocking TLS I/O on a caller-supplied executor.
-     * Every operation is exposed as a @c boost::asio::awaitable and must be
-     * awaited from a coroutine running on the same executor.
+     * TlsClient provides non-blocking TLS communication on a supplied
+     * executor and exposes coroutine-friendly APIs for establishing
+     * TLS connections, sending requests and reading HTTP responses.
      *
-     * The executor passed to the constructor must be actively driven
-     * (@c io_context::run(), a @c thread_pool, etc.); otherwise no operation
-     * will ever complete.
+     * Server certificate verification is disabled by default and can be
+     * enabled with set_ca().
      *
-     * Typical usage:
-     * @code
-     * brazier::TlsClient client(co_await net::this_coro::executor, host, port);
-     * client.set_ca("ca.pem");
-     * 
-     * if (!co_await client.connect())
-     *     co_return;
-     * 
-     * co_await client.send_raw(request);
-     * 
-     * auto resp = co_await client.read_response();
-     * @endcode
+     * Errors are reported via exceptions propagated through awaiting
+     * coroutines.
      *
-     * @warning The SSL context is created with @c ssl::verify_none by default;
-     * the server certificate is not validated unless set_ca() is called.
+     * @warning Operations on a single instance must not overlap.
      *
-     * @warning Methods are not internally synchronized. Concurrent calls on
-     * the same instance must be serialized by the caller; overlapping
-     * operations on @c stream_ are undefined behavior.
-     *
-     * @warning The instance must outlive every coroutine that awaits its
-     * methods. Awaiting a method on a destroyed client is undefined behavior.
-     *
-     * @note The class is non-copyable and non-movable due to the
-     * @c std::unique_ptr member.
+     * @note The caller is responsible for keeping both the executor and
+     * the client object alive while asynchronous operations are pending.
      */
     class TlsClient {
     public:
@@ -119,30 +100,25 @@ namespace brazier {
         void set_client_cert(const std::string& cert_file, const std::string& key_file);
 
         /**
-         * @brief Resolves the host, connects, and performs the TLS handshake.
+         * @brief Resolves the host, establishes a TCP connection and performs
+         * a TLS handshake.
          *
          * @details
-         * Creates a fresh stream, asynchronously resolves @c host_ : @c port_,
-         * connects to the first endpoint, and performs the TLS client
-         * handshake. Both the connect and the handshake stages are bounded by
-         * @c kSocketTimeoutSec.
+         * Creates a new TLS stream, resolves the configured host, connects
+         * to the target endpoint and completes the client-side TLS handshake.
          *
-         * Any previous stream is discarded before the attempt.
-         *
-         * @note In the event of an error, the function will throw an exception.
+         * @throws boost::system::system_error On resolution, connection,
+         * certificate validation or handshake failure.
          */
         awaitable<void> connect();
 
         /**
-         * @brief Sends raw bytes over the established TLS stream.
+         * @brief Sends raw data through the established TLS connection.
          *
-         * @param[in] data Bytes to send. Passed by value so the buffer remains
-         * valid across suspension points.
+         * @param[in] data Data to transmit.
          *
-         * @details
-         * Bounded by @c kSocketTimeoutSec. 
-         * 
-         * @note In the event of an error, the function will throw an exception.
+         * @throws std::runtime_error If no TLS connection exists.
+         * @throws boost::system::system_error If the write operation fails.
          */
         awaitable<void> send_raw(std::string data);
 
@@ -168,18 +144,20 @@ namespace brazier {
         awaitable<bool> is_connection_closed(std::chrono::milliseconds timeout = std::chrono::seconds(2));
 
         /**
-         * @brief Reads and parses one HTTP response from the stream.
+         * @brief Reads and parses a single HTTP response.
          *
-         * @param[in] timeout Read timeout. Defaults to 5 seconds.
-         * @return The parsed response, or @c std::nullopt on any error,
-         * including timeout and malformed input.
+         * @param[in] timeout Read timeout.
+         *
+         * @return Parsed HTTP response.
          *
          * @details
-         * Uses an internal @c flat_buffer that persists across calls, so
-         * bytes preserved by is_connection_closed() are visible here.
+         * Uses the internal buffer which persists between operations, allowing
+         * bytes preserved by is_connection_closed() to be consumed later by the
+         * HTTP parser.
          *
-         * @note No diagnostics are exposed on failure; the caller receives
-         * @c std::nullopt.
+         * @throws std::runtime_error If no TLS connection exists.
+         * @throws boost::system::system_error On timeout, EOF, parse failure
+         * or any transport-layer error.
          */
         awaitable<http::response<http::string_body>>
         read_response(std::chrono::milliseconds timeout = std::chrono::seconds(5));

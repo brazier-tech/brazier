@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <boost/asio.hpp>
 #include <boost/asio/ssl.hpp>
@@ -34,36 +35,20 @@ namespace brazier {
 
     /**
      * @class TcpClient
-     * @brief Asynchronous plain-TCP client for a single host/port.
+     * @brief Coroutine-based asynchronous TCP client.
      *
      * @details
-     * TcpClient performs non-blocking TCP I/O on a caller-supplied executor.
-     * Every operation is exposed as a @c boost::asio::awaitable and must be
-     * awaited from a coroutine running on the same executor.
+     * TcpClient performs non-blocking TCP communication on a supplied
+     * executor and provides coroutine-friendly APIs for connecting,
+     * sending raw requests and reading HTTP responses.
      *
-     * The executor passed to the constructor must be actively driven
-     * (@c io_context::run(), a @c thread_pool, etc.); otherwise no operation
-     * will ever complete.
+     * Errors are reported via exceptions propagated through awaiting
+     * coroutines.
      *
-     * Typical usage:
-     * @code
-     * brazier::TcpClient client(co_await net::this_coro::executor, host, port);
-     * if (!co_await client.connect())
-     *     co_return;
-     * co_await client.send_raw(request);
-     * auto resp = co_await client.read_response();
-     * @endcode
+     * @warning Operations on a single instance must not overlap.
      *
-     * @warning Methods are not internally synchronized. Concurrent calls on
-     * the same instance must be serialized by the caller; overlapping
-     * operations on @c socket_ are undefined behavior.
-     *
-     * @warning The instance must outlive every coroutine that awaits its
-     * methods. Awaiting a method on a destroyed client is undefined behavior.
-     *
-     * @note The class is non-copyable and non-movable due to the
-     * @c boost::asio::ip::tcp::socket and @c boost::beast::flat_buffer
-     * members.
+     * @note The caller is responsible for keeping the executor running
+     * and the client object alive for the duration of pending operations.
      */
     class TcpClient {
         /**
@@ -94,28 +79,30 @@ namespace brazier {
         /**
          * @brief Resolves the host and establishes a TCP connection.
          *
-         * @return @c true on success, @c false on any failure (including
-         * timeout, resolution failure, and connection error).
+         * @throws boost::system::system_error If host resolution fails,
+         * connection establishment fails, or the operation times out.
          *
          * @details
          * Asynchronously resolves @c host_ : @c port_ and connects to the
          * first endpoint. Both stages are bounded by @c timeout_.
          *
-         * @note Errors are reported through the return value; the method does
-         * not throw. A previous connection, if any, is left as-is; this method
-         * only opens the socket and does not close an existing one first.
+         * @note On success the coroutine completes normally. On failure an
+         * exception is propagated to the awaiting coroutine.
          */
         awaitable<void> connect();
 
         /**
-         * @brief Sends raw bytes over the established TCP connection.
+         **@brief Sends raw bytes over the es*ablished TCP connection.
          *
-         * @param[in] data Bytes to send. Passed by value so the buffer remains
-         * valid across suspension points.
-         * @return @c true on success; @c false if the socket is not open or
-         * the write fails.
+         * @pa*am[in] data Bytes to send. Passed *y value so the buffer
+         * remains v*lid across suspension points.
          *
-         * @note Errors are reported through the return value.
+         * @throws std::runtime_error If the*socket is not connected.
+         * @throw* boost::system::system_error If th* write operation fails.
+         *
+         * @det*ils
+         * The coroutine completes onl* after the entire buffer has been
+        ** successfully transmitted.
          */
         awaitable<void> send_raw(std::string data);
 
@@ -140,18 +127,20 @@ namespace brazier {
         awaitable<bool> is_connection_closed(std::chrono::milliseconds timeout = std::chrono::seconds(2));
 
         /**
-         * @brief Reads and parses one HTTP response from the connection.
+         * @brief Reads and parses a single HTTP response.
          *
          * @param[in] timeout Read timeout. Defaults to 10 seconds.
-         * @return The parsed response, or @c std::nullopt on any error,
-         * including timeout, EOF, and malformed input.
+         *
+         * @return Parsed HTTP response.
+         *
+         * @throws std::runtime_error If the socket is not connected.
+         * @throws boost::system::system_error If reading fails, the connection
+         * is closed, a timeout occurs, or the received message is malformed.
          *
          * @details
-         * Uses an internal @c flat_buffer that persists across calls, so
-         * bytes preserved by is_connection_closed() are visible here.
-         *
-         * @note No diagnostics are exposed on failure; the caller receives
-         * @c std::nullopt.
+         * Uses the internal @c flat_buffer that persists across calls, so
+         * bytes preserved by is_connection_closed() remain visible to the
+         * HTTP parser.
          */
         awaitable<http::response<http::string_body>>
         read_response(std::chrono::milliseconds timeout = std::chrono::seconds(10));
@@ -173,8 +162,12 @@ namespace brazier {
         uint16_t port_;
 
         /**
-         * @brief Underlying TCP socket. Always open from construction onward;
-         * closed on error or after a failed read_response() timeout.
+         * @brief Underlying TCP socket.
+         *
+         * @details
+         * The socket object is constructed together with the client, but the
+         * actual TCP connection is established only after connect() completes
+         * successfully.
          */
         tcp::socket socket_;
 

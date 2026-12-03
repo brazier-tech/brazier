@@ -8,8 +8,6 @@
 
 #include "../../include/brazier/net/TcpClient.hpp"
 
-#include <utility>
-
 using namespace brazier;
 
 TcpClient::TcpClient(net::any_io_executor ex, std::string host, uint16_t port, std::chrono::microseconds timeout): timeout_(timeout), ex_(std::move(ex)), host_(std::move(host)), port_(port), socket_(ex_) {}
