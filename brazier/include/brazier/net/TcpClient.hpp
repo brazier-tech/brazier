@@ -73,8 +73,7 @@ namespace brazier {
          * Creates the internal socket on @p ex. No connection is attempted
          * until connect() is awaited.
          */
-        TcpClient(net::any_io_executor ex, std::string host, uint16_t port,
-            std::chrono::microseconds timeout = std::chrono::seconds(5));
+        TcpClient(net::any_io_executor ex, std::string host, uint16_t port, std::chrono::microseconds timeout = std::chrono::seconds(5));
 
         /**
          * @brief Resolves the host and establishes a TCP connection.
