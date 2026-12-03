@@ -31,37 +31,26 @@ void TlsClient::set_client_cert(const std::string& cert_file, const std::string&
 
 awaitable<void> TlsClient::connect()
 {
-    stream_ = std::make_unique<
-        ssl::stream<beast::tcp_stream>
-    >(ex_, ctx_);
+    stream_ = std::make_unique<ssl::stream<beast::tcp_stream>>(ex_, ctx_);
 
     tcp::resolver resolver(ex_);
 
-    auto results =
-        co_await resolver.async_resolve(
-            host_,
-            std::to_string(port_),
-            net::use_awaitable);
+    auto results = co_await resolver.async_resolve(host_, std::to_string(port_), net::use_awaitable);
 
-    co_await beast::get_lowest_layer(*stream_)
-        .async_connect(results, net::use_awaitable);
+    co_await beast::get_lowest_layer(*stream_).async_connect(results, net::use_awaitable);
 
-    co_await stream_->async_handshake(
-        ssl::stream_base::client,
-        net::use_awaitable);
+    co_await stream_->async_handshake(ssl::stream_base::client, net::use_awaitable);
 }
 
-awaitable<bool> TlsClient::send_raw(std::string data) {
+awaitable<void> TlsClient::send_raw(std::string data) {
     if (!stream_)
-        co_return false;
+        throw std::runtime_error("TLS stream is not initialized");
 
     beast::get_lowest_layer(*stream_).expires_after(kSocketTimeoutSec);
 
-    beast::error_code ec;
+    co_await net::async_write(*stream_, net::buffer(data), net::use_awaitable);
 
-    co_await net::async_write(*stream_, net::buffer(data), net::redirect_error(net::use_awaitable, ec));
-
-    co_return !ec;
+    co_return;
 }
 
 awaitable<bool> TlsClient::is_connection_closed(std::chrono::milliseconds timeout) {
@@ -89,20 +78,16 @@ awaitable<bool> TlsClient::is_connection_closed(std::chrono::milliseconds timeou
     co_return true;
 }
 
-awaitable<std::optional<http::response<http::string_body>>>
+awaitable<http::response<http::string_body>>
 TlsClient::read_response(std::chrono::milliseconds timeout) {
     if (!stream_)
-        co_return std::nullopt;
+        throw std::runtime_error("Socket is not connected");
 
     beast::get_lowest_layer(*stream_).expires_after(timeout);
 
     http::response<http::string_body> res;
-    beast::error_code ec;
 
-    co_await http::async_read(*stream_, buffer_, res, net::redirect_error(net::use_awaitable, ec));
-
-    if (ec)
-        co_return std::nullopt;
+    co_await http::async_read(*stream_, buffer_, res, net::use_awaitable);
 
     co_return res;
 }

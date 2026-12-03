@@ -27,6 +27,8 @@ protected:
 
     template<typename F>
     auto run(F&& coro_factory) {
+        io_.restart();
+
         auto fut = boost::asio::co_spawn(io_, std::forward<F>(coro_factory), boost::asio::use_future);
 
         io_.run();
@@ -35,88 +37,79 @@ protected:
 };
 
 TEST_F(TcpClientTest, ConnectToInvalidHost) {
-    EXPECT_FALSE(run([this]() -> brazier::awaitable<bool> {
+    EXPECT_THROW(run([this]() -> brazier::awaitable<void> {
         auto client = make_client("invalid_host", 12345);
 
-        co_return co_await client.connect();
-        }));
+        co_await client.connect();
+        }), std::runtime_error);
 }
 
 TEST_F(TcpClientTest, ConnectToInvalidPort) {
-    EXPECT_FALSE(run([this]() -> brazier::awaitable<bool> {
+    EXPECT_THROW(run([this]() -> brazier::awaitable<void> {
         auto client = make_client(kTestHost, 0);
 
-        co_return co_await client.connect();
-        }));
+        co_await client.connect();
+        }), std::runtime_error);
 }
 
 TEST_F(TcpClientTest, ConnectToValidHostAndPort) {
-    EXPECT_TRUE(run([this]() -> brazier::awaitable<bool> {
+    EXPECT_NO_THROW(run([this]() -> brazier::awaitable<void> {
         auto client = make_client();
 
-        co_return co_await client.connect();
+        co_await client.connect();
         }));
 }
 
 TEST_F(TcpClientTest, SendRawData) {
-    EXPECT_TRUE(run([this]() -> brazier::awaitable<bool> {
+    EXPECT_NO_THROW(run([this]() -> brazier::awaitable<void> {
         auto client = make_client();
 
-        if (!co_await client.connect())
-            co_return false;
+        co_await client.connect();
 
         std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
 
-        co_return co_await client.send_raw(std::move(request));
+        co_await client.send_raw(std::move(request));
         }));
 }
 
 TEST_F(TcpClientTest, ReadResponse) {
-    auto response = run([this]() -> brazier::awaitable<
-        std::optional<brazier::http::response<brazier::http::string_body>>> {
+    auto response = run([this]() -> brazier::awaitable<brazier::http::response<brazier::http::string_body>> {
             auto client = make_client();
-
-            if (!co_await client.connect())
-                co_return std::nullopt;
+            
+            co_await client.connect();
 
             std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
-
-            if (!co_await client.send_raw(std::move(request)))
-                co_return std::nullopt;
-
+            
+            co_await client.send_raw(std::move(request));
+            
             co_return co_await client.read_response();
         });
 
-    ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->result_int(), 404);
+    EXPECT_EQ(response.result_int(), 404);
 }
 
 TEST_F(TcpClientTest, IsConnectionClosed) {
     EXPECT_FALSE(run([this]() -> brazier::awaitable<bool> {
         auto client = make_client();
-        if (!co_await client.connect())
-            co_return true;
+           
+        co_await client.connect();
 
         co_return co_await client.is_connection_closed();
         }));
 }
 
 TEST_F(TcpClientTest, ReadResponseWithTimeout) {
-    auto response = run([this]() -> brazier::awaitable<
-        std::optional<brazier::http::response<brazier::http::string_body>>> {
+    auto response = run([this]() -> brazier::awaitable<brazier::http::response<brazier::http::string_body>> {
             auto client = make_client();
 
-            if (!co_await client.connect())
-                co_return std::nullopt;
+            co_await client.connect();
 
             std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
 
-            if (!co_await client.send_raw(std::move(request)))
-                co_return std::nullopt;
+            co_await client.send_raw(std::move(request));
 
             co_return co_await client.read_response(std::chrono::seconds(5));
         });
 
-    ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->result_int(), 404);
+    EXPECT_EQ(response.result_int(), 404);
 }

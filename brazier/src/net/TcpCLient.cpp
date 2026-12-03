@@ -14,7 +14,7 @@ using namespace brazier;
 
 TcpClient::TcpClient(net::any_io_executor ex, std::string host, uint16_t port, std::chrono::microseconds timeout): timeout_(timeout), ex_(std::move(ex)), host_(std::move(host)), port_(port), socket_(ex_) {}
 
-awaitable<bool> TcpClient::connect() {
+awaitable<void> TcpClient::connect() {
     tcp::resolver resolver(ex_);
     net::steady_timer timer(ex_);
     timer.expires_after(timeout_);
@@ -30,25 +30,23 @@ awaitable<bool> TcpClient::connect() {
 
     boost::system::error_code ec;
 
-    auto results = co_await resolver.async_resolve(host_, std::to_string(port_), net::redirect_error(net::use_awaitable, ec));
+    auto results = co_await resolver.async_resolve(host_, std::to_string(port_), net::use_awaitable);
 
     if (!ec) {
-        co_await net::async_connect(socket_, results, net::redirect_error(net::use_awaitable, ec));
+        co_await net::async_connect(socket_, results, net::use_awaitable);
     }
 
     timer.cancel();
-    co_return !ec;
+    co_return;
 }
 
-awaitable<bool> TcpClient::send_raw(std::string data) {
+awaitable<void> TcpClient::send_raw(std::string data) {
     if (!socket_.is_open())
-        co_return false;
+        throw std::runtime_error("Socket is not connected");
 
-    boost::system::error_code ec;
+    co_await net::async_write(socket_, net::buffer(data), net::use_awaitable);
 
-    co_await net::async_write(socket_, net::buffer(data), net::redirect_error(net::use_awaitable, ec));
-
-    co_return !ec;
+    co_return;
 }
 
 awaitable<bool> TcpClient::is_connection_closed(std::chrono::milliseconds timeout) {
@@ -84,12 +82,13 @@ awaitable<bool> TcpClient::is_connection_closed(std::chrono::milliseconds timeou
     co_return true;
 }
 
-awaitable<std::optional<http::response<http::string_body>>>
+awaitable<http::response<http::string_body>>
 TcpClient::read_response(std::chrono::milliseconds timeout) {
     if (!socket_.is_open())
-        co_return std::nullopt;
+        throw std::runtime_error("Socket is not connected");
 
     net::steady_timer timer(ex_);
+
     timer.expires_after(timeout);
     timer.async_wait([this](const boost::system::error_code& e) {
         if (!e) {
@@ -99,14 +98,10 @@ TcpClient::read_response(std::chrono::milliseconds timeout) {
         });
 
     http::response<http::string_body> res;
-    boost::system::error_code ec;
 
-    co_await http::async_read(socket_, buffer_, res, net::redirect_error(net::use_awaitable, ec));
+    co_await http::async_read(socket_, buffer_, res, net::use_awaitable);
 
     timer.cancel();
-
-    if (ec)
-        co_return std::nullopt;
 
     co_return res;
 }

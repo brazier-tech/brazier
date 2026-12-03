@@ -95,8 +95,8 @@ TEST_F(TlsClientTest, ConnectWithInvalidCaFails) {
 }
 
 TEST_F(TlsClientTest, SendRawData) {
-    EXPECT_TRUE(
-        run<bool>([this]() -> boost::asio::awaitable<bool> {
+    EXPECT_NO_THROW(
+        run<void>([this]() -> boost::asio::awaitable<void> {
             auto client = make_client();
             client.set_ca(ca_cert());
 
@@ -104,14 +104,14 @@ TEST_F(TlsClientTest, SendRawData) {
 
             std::string request = "GET / HTTP/1.1\r\nHost: " + https_host_global + "\r\nConnection: close\r\n\r\n";
 
-            co_return co_await client.send_raw(std::move(request));
+            co_await client.send_raw(std::move(request));
             })
     );
 }
 
 TEST_F(TlsClientTest, ReadResponse) {
-    auto response = run<std::optional<brazier::http::response<brazier::http::string_body>>>(
-        [this]() -> boost::asio::awaitable<std::optional<brazier::http::response<brazier::http::string_body>>> {
+    auto response = run<brazier::http::response<brazier::http::string_body>>(
+        [this]() -> boost::asio::awaitable<brazier::http::response<brazier::http::string_body>> {
             auto client = make_client();
             client.set_ca(ca_cert());
 
@@ -119,12 +119,10 @@ TEST_F(TlsClientTest, ReadResponse) {
 
             std::string request = "GET / HTTP/1.1\r\nHost: " + std::string(https_host_global) + "\r\nConnection: close\r\n\r\n";
 
-            if (!co_await client.send_raw(std::move(request)))
-                co_return std::nullopt;
+            co_await client.send_raw(std::move(request));
 
             co_return co_await client.read_response();
         });
 
-    ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->result_int(), 404);
+    EXPECT_EQ(response.result_int(), 404);
 }

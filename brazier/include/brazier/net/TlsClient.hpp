@@ -121,8 +121,6 @@ namespace brazier {
         /**
          * @brief Resolves the host, connects, and performs the TLS handshake.
          *
-         * @return @c true on success, @c false on any failure.
-         *
          * @details
          * Creates a fresh stream, asynchronously resolves @c host_ : @c port_,
          * connects to the first endpoint, and performs the TLS client
@@ -131,8 +129,7 @@ namespace brazier {
          *
          * Any previous stream is discarded before the attempt.
          *
-         * @note Errors are reported through the return value; the method does
-         * not throw.
+         * @note In the event of an error, the function will throw an exception.
          */
         awaitable<void> connect();
 
@@ -141,14 +138,13 @@ namespace brazier {
          *
          * @param[in] data Bytes to send. Passed by value so the buffer remains
          * valid across suspension points.
-         * @return @c true on success; @c false if no connection is established
-         * or the write fails or times out.
          *
          * @details
-         * Bounded by @c kSocketTimeoutSec. Errors are reported through the
-         * return value.
+         * Bounded by @c kSocketTimeoutSec. 
+         * 
+         * @note In the event of an error, the function will throw an exception.
          */
-        awaitable<bool> send_raw(std::string data);
+        awaitable<void> send_raw(std::string data);
 
         /**
          * @brief Probes whether the TLS connection has been closed.
@@ -185,8 +181,8 @@ namespace brazier {
          * @note No diagnostics are exposed on failure; the caller receives
          * @c std::nullopt.
          */
-        awaitable<std::optional<http::response<http::string_body>>>
-            read_response(std::chrono::milliseconds timeout = std::chrono::seconds(5));
+        awaitable<http::response<http::string_body>>
+        read_response(std::chrono::milliseconds timeout = std::chrono::seconds(5));
 
     private:
         /**

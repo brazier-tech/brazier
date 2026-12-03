@@ -105,7 +105,7 @@ namespace brazier {
          * not throw. A previous connection, if any, is left as-is; this method
          * only opens the socket and does not close an existing one first.
          */
-        awaitable<bool> connect();
+        awaitable<void> connect();
 
         /**
          * @brief Sends raw bytes over the established TCP connection.
@@ -117,7 +117,7 @@ namespace brazier {
          *
          * @note Errors are reported through the return value.
          */
-        awaitable<bool> send_raw(std::string data);
+        awaitable<void> send_raw(std::string data);
 
         /**
          * @brief Probes whether the TCP connection has been closed.
@@ -153,8 +153,8 @@ namespace brazier {
          * @note No diagnostics are exposed on failure; the caller receives
          * @c std::nullopt.
          */
-        awaitable<std::optional<http::response<http::string_body>>>
-            read_response(std::chrono::milliseconds timeout = std::chrono::seconds(10));
+        awaitable<http::response<http::string_body>>
+        read_response(std::chrono::milliseconds timeout = std::chrono::seconds(10));
 
     private:
         /**
