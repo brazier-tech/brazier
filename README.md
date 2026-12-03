@@ -286,7 +286,7 @@ Provides macros for declaring HTTP routes and registering WebSocket connection a
 Describes an HTTP route by its method, path, and asynchronous handler. 
 The `R(...)` and `CORS(...)` macros create `RouteDefinition` objects, which are registered with a `Router` instance using `router.add(...)` or `router_1 << R(...)`.
 
-### Router Definition
+### Router Definition Example
 
 ```cpp
 RouteDefinition definition = R(GET, "/api/users", userController, getUsers);

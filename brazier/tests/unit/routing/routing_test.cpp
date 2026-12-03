@@ -143,8 +143,7 @@ TEST(RouterIsolationTest, RouteCollectionsAreIndependent) {
         boost::asio::io_context io;
         Request request{ http::verb::get, target, 11 };
         Response response;
-        auto result = boost::asio::co_spawn(io,
-            router.handle_request(request, response), boost::asio::use_future);
+        auto result = boost::asio::co_spawn(io, router.handle_request(request, response), boost::asio::use_future);
         io.run();
         result.get();
         return std::make_pair(response.result_int(), response.body());
@@ -158,8 +157,7 @@ TEST(RouterIsolationTest, RouteCollectionsAreIndependent) {
 
 TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
     boost::asio::io_context probe_io;
-    tcp::acceptor probe(probe_io,
-        tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
+    tcp::acceptor probe(probe_io, tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
     const auto isolated_port = probe.local_endpoint().port();
     probe.close();
 
@@ -196,8 +194,7 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
         try {
             boost::asio::io_context io;
             tcp::socket socket(io);
-            socket.connect(tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"),
-                isolated_port));
+            socket.connect(tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), isolated_port));
             socket.close();
             ready = true;
         }
