@@ -353,15 +353,15 @@ If you configure TLS explicitly, use the constructor that accepts both the route
 #### Fixed-path routes
 
 ```cpp
-router.add(R(GET, "/api/health", healthController, checkHealth));
-router.add(R(GET, "/api/version", infoController, getVersion));
+router << R(GET, "/api/health", healthController, checkHealth)
+       << R(GET, "/api/version", infoController, getVersion);
 ```
 
 #### Parameterized routes
 
 ```cpp
-router.add(R(GET, "/api/users/:id", userController, getUserById));
-router.add(R(GET, "/api/categories/:categoryId/products/:productId", productController, getProduct));
+router << R(GET, "/api/users/:id", userController, getUserById)
+       << R(GET, "/api/categories/:categoryId/products/:productId", productController, getProduct);
 ```
 
 ### Request handling
