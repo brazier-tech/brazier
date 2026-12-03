@@ -222,7 +222,7 @@ net::awaitable<void> brazier::HttpsServer::handle_connection(
             res.keep_alive(keep_alive);
 
             try {
-                co_await Router::handle_request(req, res);
+                co_await router_.handle_request(req, res);
             }
             catch (const std::exception& e) {
                 Logger::log("Router error: " + std::string(e.what()),

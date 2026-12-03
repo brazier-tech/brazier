@@ -1,28 +1,23 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include "../include/brazier/server.hpp"
 
-brazier::Server::Server(const std::string& host, unsigned short port)
-    : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port))
-    , port_(port), host_(host) {
+brazier::Server::Server(const std::string& host, std::uint16_t port) : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)) , port_(port), host_(host) {
+    acceptor_.set_option(tcp::acceptor::reuse_address(true));
+    work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
+}
+
+void brazier::Server::setRouter(Router router) {
+    router_ = std::move(router);
+}
+
+brazier::Server::Server(const std::string& host, std::uint16_t port, Router routes) : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)), port_(port), host_(host), router_(std::move(routes)) {
     acceptor_.set_option(tcp::acceptor::reuse_address(true));
     work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
 }
@@ -50,8 +45,6 @@ bool brazier::Server::initialize() {
         }
 
         initializeConnections();
-        RouterRegisterer::init(io_);
-
         Logger::log("Server initialized on " + host_ + ":" + std::to_string(port_), "SUCCESS");
         return true;
     }
@@ -111,7 +104,7 @@ void brazier::Server::stop() {
     Logger::log("Server stopped", "INFO");
 }
 
-unsigned short brazier::Server::getPort() const { return port_; }
+std::uint16_t brazier::Server::getPort() const { return port_; }
 const std::string& brazier::Server::getHost() const { return host_; }
 
 void brazier::Server::initializeConnections() {
@@ -188,7 +181,7 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
             res.set(http::field::connection, keep_alive ? "keep-alive" : "close");
             res.set(http::field::server, "brazier");
 
-            co_await Router::handle_request(req, res);
+            co_await router_.handle_request(req, res);
 
             if (res.body().empty() && res.count(http::field::content_length) == 0) {
                 res.content_length(0);

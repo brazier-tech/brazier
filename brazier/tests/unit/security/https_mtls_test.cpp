@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include <gtest/gtest.h>
@@ -54,6 +42,19 @@ namespace {
     const std::string kServerKey = "certs/server.key";
     const std::string kClientCert = "certs/client.crt";
     const std::string kClientKey = "certs/client.key";
+
+    class TestController : public brazier::Controller {
+    public:
+        using Request = http::request<http::string_body>;
+        using Response = http::response<http::string_body>;
+
+        boost::asio::awaitable<void> show(const Request& req, Response& res, const Params& params) override {
+            res.result(http::status::ok);
+            res.set(http::field::content_type, "text/plain");
+            res.body() = "TestController show method called";
+            co_return;
+        }
+	};
 
     bool FileExists(const std::string& path) {
         std::ifstream f(path);
@@ -148,6 +149,12 @@ protected:
             return; 
         }
 
+        brazier::Router router_;
+
+        auto test_controller = std::make_shared<TestController>();
+
+        router_ << R(brazier::GET, "/test", test_controller, show);
+
         brazier::HttpsServer::TlsConfig tls;
         tls.cert_file = kServerCert;
         tls.key_file = kServerKey;
@@ -157,7 +164,7 @@ protected:
         tls.handshake_timeout = std::chrono::seconds(3);
 
         server_ = std::make_unique<brazier::HttpsServer>(
-            "127.0.0.1", kMtlsPort, tls);
+            "127.0.0.1", kMtlsPort, router_, tls);
 
         if (!server_->initialize()) {
             server_.reset();

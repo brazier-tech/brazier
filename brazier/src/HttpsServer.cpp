@@ -20,12 +20,17 @@
 
 #include "../include/brazier/HttpsServer.hpp"
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port)
-    : port_(port), host_(host) {}
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port) : port_(port), host_(host) {}
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port,
-    const TlsConfig& tls)
-    : port_(port), host_(host), tls_(tls), tls_config_from_user_(true) {}
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, const TlsConfig& tls) : port_(port), host_(host), tls_(tls), tls_config_from_user_(true) {}
+
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes) : port_(port), host_(host), router_(std::move(routes)) {}
+
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes, const TlsConfig& tls) : port_(port), host_(host), router_(std::move(routes)), tls_(tls), tls_config_from_user_(true) {}
+
+void brazier::HttpsServer::setRouter(Router router) {
+    router_ = std::move(router);
+}
 
 void brazier::HttpsServer::setTlsConfig(const TlsConfig& tls) {
     tls_ = tls;
@@ -110,8 +115,6 @@ bool brazier::HttpsServer::initialize() {
         }
 
         initializeConnections();
-        RouterRegisterer::init(*io_contexts_[0]);
-
         Logger::log("HTTPS server initialized on " + host_ + ":" +
             std::to_string(port_) + " [TLS, io_contexts=" +
             std::to_string(io_count) + ", acceptors=" +

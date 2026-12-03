@@ -42,9 +42,13 @@ namespace brazier {
 
     class WebSocketSession : public std::enable_shared_from_this<WebSocketSession> {
     public:
+        /** @brief Callback for a received text message and its WebSocket session. */
         using MessageHandler = std::function<void(const std::string&, std::shared_ptr<WebSocketSession>)>;
+        /** @brief Callback for received binary data and its WebSocket session. */
         using BinaryHandler = std::function<void(std::vector<uint8_t>&&, std::shared_ptr<WebSocketSession>)>;
+        /** @brief Callback invoked when a WebSocket session closes. */
         using CloseHandler = std::function<void(std::shared_ptr<WebSocketSession>)>;
+        /** @brief Callback for a session error and its WebSocket session. */
         using ErrorHandler = std::function<void(const std::string&, std::shared_ptr<WebSocketSession>)>;
 
         explicit WebSocketSession(tcp::socket&& socket);
