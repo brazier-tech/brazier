@@ -13,7 +13,9 @@
 using namespace brazier;
 
 TlsClient::TlsClient(net::any_io_executor ex, std::string host, unsigned short port) : ex_(std::move(ex)), host_(std::move(host)), port_(port) {
-    ctx_.set_verify_mode(ssl::verify_none);
+    ctx_.set_default_verify_paths();
+    ctx_.set_verify_mode(ssl::verify_peer);
+    ctx_.set_verify_callback(ssl::host_name_verification(host_));
 }
 
 void TlsClient::set_ca(const std::string& ca_file) {
@@ -27,35 +29,26 @@ void TlsClient::set_client_cert(const std::string& cert_file, const std::string&
     ctx_.use_private_key_file(key_file, ssl::context::pem);
 }
 
-awaitable<bool> TlsClient::connect() {
-    stream_ = std::make_unique<ssl::stream<beast::tcp_stream>>(ex_, ctx_);
+awaitable<void> TlsClient::connect()
+{
+    stream_ = std::make_unique<
+        ssl::stream<beast::tcp_stream>
+    >(ex_, ctx_);
 
     tcp::resolver resolver(ex_);
 
-    beast::error_code ec;
+    auto results =
+        co_await resolver.async_resolve(
+            host_,
+            std::to_string(port_),
+            net::use_awaitable);
 
-    auto results = co_await resolver.async_resolve(host_, std::to_string(port_), net::redirect_error(net::use_awaitable, ec));
+    co_await beast::get_lowest_layer(*stream_)
+        .async_connect(results, net::use_awaitable);
 
-    if (ec)
-        co_return false;
-
-    beast::get_lowest_layer(*stream_).expires_after(kSocketTimeoutSec);
-
-    co_await beast::get_lowest_layer(*stream_).async_connect(results, net::redirect_error(net::use_awaitable, ec));
-
-    if (ec)
-        co_return false;
-
-    beast::get_lowest_layer(*stream_).expires_after(kSocketTimeoutSec);
-
-    co_await stream_->async_handshake(ssl::stream_base::client, net::redirect_error(net::use_awaitable, ec));
-
-    if (ec)
-        co_return false;
-
-    beast::get_lowest_layer(*stream_).expires_never();
-
-    co_return true;
+    co_await stream_->async_handshake(
+        ssl::stream_base::client,
+        net::use_awaitable);
 }
 
 awaitable<bool> TlsClient::send_raw(std::string data) {

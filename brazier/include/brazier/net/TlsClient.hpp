@@ -134,7 +134,7 @@ namespace brazier {
          * @note Errors are reported through the return value; the method does
          * not throw.
          */
-        awaitable<bool> connect();
+        awaitable<void> connect();
 
         /**
          * @brief Sends raw bytes over the established TLS stream.
