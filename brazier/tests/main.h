@@ -41,8 +41,5 @@ extern std::string host_global;
 extern int         https_port_global;
 extern std::string https_host_global;
 
-brazier::Router BuildHttpRoutingTestRouter();
-brazier::Router BuildHttpsRoutingTestRouter();
-
 constexpr bool kStartHttpServer = false;
 constexpr bool kStartHttpsServer = true;

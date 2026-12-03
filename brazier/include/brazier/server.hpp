@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/beast/version.hpp>
@@ -79,6 +78,9 @@ namespace brazier {
          * @param routes Router containing the routes used by this server.
          */
         Server(const std::string& host, std::uint16_t port, Router routes);
+
+        /** @brief Replaces this server's router with the supplied routes. */
+        void setRouter(Router router);
 
         bool initialize();
 

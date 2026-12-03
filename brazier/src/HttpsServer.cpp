@@ -28,6 +28,10 @@ brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, 
 
 brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes, const TlsConfig& tls) : port_(port), host_(host), router_(std::move(routes)), tls_(tls), tls_config_from_user_(true) {}
 
+void brazier::HttpsServer::setRouter(Router router) {
+    router_ = std::move(router);
+}
+
 void brazier::HttpsServer::setTlsConfig(const TlsConfig& tls) {
     tls_ = tls;
     tls_config_from_user_ = true;

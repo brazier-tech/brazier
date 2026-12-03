@@ -73,8 +73,7 @@ int main(int argc, char** argv) {
         https_port_global = brazier::ConfigManager::getGlobal().get<int>("https_server.port", 8443);
 
         if (kStartHttpServer) {
-            g_test_server = std::make_shared<brazier::Server>(host_global, port_global,
-                BuildHttpRoutingTestRouter());
+            g_test_server = std::make_shared<brazier::Server>(host_global, port_global);
             g_server_thread = std::thread([]() {
                 try {
                     if (!g_test_server->initialize()) {
@@ -98,7 +97,7 @@ int main(int argc, char** argv) {
 
         if (kStartHttpsServer) {
             g_test_https_server = std::make_shared<brazier::HttpsServer>(
-                https_host_global, https_port_global, BuildHttpsRoutingTestRouter());
+                https_host_global, https_port_global);
             g_https_server_thread = std::thread([]() {
                 try {
                     if (!g_test_https_server->initialize()) {

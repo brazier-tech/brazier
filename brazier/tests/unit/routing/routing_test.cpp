@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include <gtest/gtest.h>
@@ -126,6 +114,9 @@ bool IsServerRunning() {
 class RoutingTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
+        if (g_test_server) {
+            g_test_server->setRouter(BuildHttpRoutingTestRouter());
+        }
         server_available_ = IsServerRunning();
     }
 
@@ -188,8 +179,7 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
                 thread.join();
             }
         }
-    } guard{ std::make_shared<brazier::Server>("127.0.0.1", isolated_port,
-        std::move(isolated_routes)), {} };
+    } guard{ std::make_shared<brazier::Server>("127.0.0.1", isolated_port, std::move(isolated_routes)), {} };
 
     ASSERT_TRUE(guard.server->initialize());
     guard.thread = std::thread([server = guard.server] {
@@ -197,8 +187,7 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
             server->run();
         }
         catch (const std::exception& e) {
-            brazier::Logger::log("Isolated HTTP test server error: " +
-                std::string(e.what()), "ERROR");
+            brazier::Logger::log("Isolated HTTP test server error: " + std::string(e.what()), "ERROR");
         }
     });
 
@@ -220,10 +209,8 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
 
     brazier::HttpClient client;
     client.set_timeout(std::chrono::seconds(5));
-    const std::string server_a_url = "http://" + host_global + ":" +
-        std::to_string(port_global);
-    const std::string server_b_url = "http://127.0.0.1:" +
-        std::to_string(isolated_port);
+    const std::string server_a_url = "http://" + host_global + ":" + std::to_string(port_global);
+    const std::string server_b_url = "http://127.0.0.1:" + std::to_string(isolated_port);
 
     const auto server_a_route = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
         co_return co_await client.get(server_a_url + "/test");

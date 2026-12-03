@@ -144,8 +144,7 @@ namespace brazier {
 
     public:
         HttpsServer(const std::string& host, unsigned short port);
-        HttpsServer(const std::string& host, unsigned short port,
-            const TlsConfig& tls);
+        HttpsServer(const std::string& host, unsigned short port, const TlsConfig& tls);
 
         /**
          * @brief Creates an HTTPS server with the specified routes.
@@ -164,6 +163,9 @@ namespace brazier {
          */
         HttpsServer(const std::string& host, unsigned short port, Router routes,
             const TlsConfig& tls);
+
+        /** @brief Replaces this server's router with the supplied routes. */
+        void setRouter(Router router);
 
         void setTlsConfig(const TlsConfig& tls);
 
