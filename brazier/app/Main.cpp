@@ -30,8 +30,9 @@ int main() {
 
     try {
         auto benchmark_controller = std::make_shared<BenchmarkController>();
+        brazier::Router routes;
 
-        R(GET, "/test", benchmark_controller, test);
+        routes << R(GET, "/test", benchmark_controller, test);
 
         brazier::ConfigManager::initGlobal("config_test.json");
         brazier::ConfigManager::getGlobal().setAutoSave(false);
@@ -43,7 +44,7 @@ int main() {
         brazier::HttpsServer::TlsConfig tls;
         tls.cert_file = "app/certs/server.crt";
         tls.key_file = "app/certs/server.key";
-        brazier::HttpsServer https_server(https_server_host, https_server_port, tls);
+        brazier::HttpsServer https_server(https_server_host, https_server_port, routes, tls);
 
         if (!https_server.initialize()) 
             return 1;
@@ -66,7 +67,7 @@ int main() {
         std::string server_host = brazier::ConfigManager::getGlobal().get("server.host", "0.0.0.0");
         int server_port = brazier::ConfigManager::getGlobal().get("server.port", 3502);
 
-        brazier::Server http_server(server_host, server_port);
+        brazier::Server http_server(server_host, server_port, std::move(routes));
 
         brazier::ConfigManager::initGlobal("config_test.json");
         brazier::ConfigManager::getGlobal().setAutoSave(false);

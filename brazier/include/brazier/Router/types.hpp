@@ -27,11 +27,17 @@ namespace brazier {
 	namespace beast = boost::beast;
 	namespace http = beast::http;
 
+	/** @brief HTTP GET method constant used by route registration macros. */
 	constexpr auto GET = http::verb::get;
+	/** @brief HTTP POST method constant used by route registration macros. */
 	constexpr auto POST = http::verb::post;
+	/** @brief HTTP PUT method constant used by route registration macros. */
 	constexpr auto PUT = http::verb::put;
+	/** @brief HTTP PATCH method constant used by route registration macros. */
 	constexpr auto PATCH = http::verb::patch;
+	/** @brief HTTP DELETE method constant; suffixed to avoid the DELETE macro. */
 	constexpr auto DELETE_ = http::verb::delete_;
+	/** @brief HTTP OPTIONS method constant, used by the CORS route macro. */
 	constexpr auto OPTIONS = http::verb::options;
 
 }

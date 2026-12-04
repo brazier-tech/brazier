@@ -123,7 +123,7 @@ jobs:
               "conf": []
             }
           },
-          "http": {
+          "protocol": {
             "max_connections_testing": 20,
             "max_body_size_testing": 1048576,
             "max_header_size_testing": 8192
@@ -328,7 +328,7 @@ jobs:
               "conf": []
             }
           },
-          "http": {
+          "protocol": {
             "max_connections_testing": 20,
             "max_body_size_testing": 1048576,
             "max_header_size_testing": 8192
@@ -528,7 +528,7 @@ jobs:
               "conf": []
             }
           },
-          "http": {
+          "protocol": {
             "max_connections_testing": 20,
             "max_body_size_testing": 1048576,
             "max_header_size_testing": 8192
