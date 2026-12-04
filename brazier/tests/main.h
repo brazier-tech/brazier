@@ -29,7 +29,7 @@
 #include "../include/brazier/Http"
 #include "../include/brazier/Engine.hpp"
 
-extern std::shared_ptr<brazier::HttpServer> g_test_server;
+extern std::shared_ptr<brazier::HttpServer> g_test_http_server;
 extern std::atomic<bool> g_server_ready;
 extern std::thread g_server_thread;
 

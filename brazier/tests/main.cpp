@@ -121,7 +121,7 @@ int main(int argc, char** argv) {
 
         int result = RUN_ALL_TESTS();
 
-        if (g_test_server)       g_test_server->stop();
+        if (g_test_http_server)       g_test_http_server->stop();
         if (g_test_https_server) g_test_https_server->stop();
         if (g_server_thread.joinable())       g_server_thread.join();
         if (g_https_server_thread.joinable()) g_https_server_thread.join();

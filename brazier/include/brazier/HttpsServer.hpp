@@ -62,6 +62,8 @@
 #include "Engine.hpp"
 #include "Filesystem/Filesystem.hpp"
 #include "vendor/ConfigManager.hpp"
+#include "HttpServer.hpp"
+
 
 namespace beast = boost::beast;
 namespace http = beast::http;
@@ -73,7 +75,7 @@ using namespace std::chrono_literals;
 namespace brazier {
 
     /** @brief Asynchronous HTTPS server with configurable TLS and HTTP routing. */
-    class HttpsServer {
+    class HttpsServer : public HttpServer {
     public:
         /** @brief TLS settings used to configure the HTTPS listener. */
         struct TlsConfig {
