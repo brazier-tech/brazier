@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include <gtest/gtest.h>
@@ -46,95 +34,108 @@ using tcp = net::ip::tcp;
 
 using namespace brazier;
 
-    constexpr unsigned short kMtlsPort = 9443;
-    constexpr int kSocketTimeoutSec = 5;
+constexpr unsigned short kMtlsPort = 9443;
+constexpr int kSocketTimeoutSec = 5;
 
-    const std::string kCaCert = "certs/ca.crt";
-    const std::string kServerCert = "certs/server.crt";
-    const std::string kServerKey = "certs/server.key";
-    const std::string kClientCert = "certs/client.crt";
-    const std::string kClientKey = "certs/client.key";
+const std::string kCaCert = "certs/ca.crt";
+const std::string kServerCert = "certs/server.crt";
+const std::string kServerKey = "certs/server.key";
+const std::string kClientCert = "certs/client.crt";
+const std::string kClientKey = "certs/client.key";
 
-    bool FileExists(const std::string& path) {
-        std::ifstream f(path);
-        return f.good();
+class TestController : public brazier::Controller {
+public:
+    using Request = http::request<http::string_body>;
+    using Response = http::response<http::string_body>;
+
+    boost::asio::awaitable<void> show(const Request& req, Response& res, const Params& params) override {
+        res.result(http::status::ok);
+        res.set(http::field::content_type, "text/plain");
+        res.body() = "TestController show method called";
+        co_return;
+    }
+};
+
+bool FileExists(const std::string& path) {
+    std::ifstream f(path);
+    return f.good();
+}
+
+bool MtlsCertsPresent() {
+    return FileExists(kCaCert) && FileExists(kServerCert) &&
+        FileExists(kServerKey) && FileExists(kClientCert) &&
+        FileExists(kClientKey);
+}
+
+struct MtlsClient {
+    net::io_context io;
+    ssl::context    ctx;
+    std::unique_ptr<ssl::stream<beast::tcp_stream>> stream;
+
+    explicit MtlsClient(const std::string& cert = "",
+        const std::string& key = "")
+        : ctx(ssl::context::tls_client) {
+        ctx.set_verify_mode(ssl::verify_none);
+        if (!cert.empty() && !key.empty()) {
+            ctx.use_certificate_chain_file(cert);
+            ctx.use_private_key_file(key, ssl::context::pem);
+        }
     }
 
-    bool MtlsCertsPresent() {
-        return FileExists(kCaCert) && FileExists(kServerCert) &&
-            FileExists(kServerKey) && FileExists(kClientCert) &&
-            FileExists(kClientKey);
+    bool connect(int timeout_sec = kSocketTimeoutSec) {
+        try {
+            stream = std::make_unique<
+                ssl::stream<beast::tcp_stream>>(io, ctx);
+
+            tcp::resolver resolver(io);
+            auto results = resolver.resolve(
+                "127.0.0.1", std::to_string(kMtlsPort));
+
+            beast::get_lowest_layer(*stream).expires_after(
+                std::chrono::seconds(timeout_sec));
+            beast::get_lowest_layer(*stream).connect(results);
+            beast::get_lowest_layer(*stream).expires_never();
+
+            stream->handshake(ssl::stream_base::client);
+            return true;
+        }
+        catch (const std::exception&) {
+            return false;
+        }
     }
 
-    struct MtlsClient {
-        net::io_context io;
-        ssl::context    ctx;
-        std::unique_ptr<ssl::stream<beast::tcp_stream>> stream;
-
-        explicit MtlsClient(const std::string& cert = "",
-            const std::string& key = "")
-            : ctx(ssl::context::tls_client) {
-            ctx.set_verify_mode(ssl::verify_none);
-            if (!cert.empty() && !key.empty()) {
-                ctx.use_certificate_chain_file(cert);
-                ctx.use_private_key_file(key, ssl::context::pem);
-            }
+    bool send_request(const std::string& target = "/test") {
+        try {
+            std::string req =
+                "GET " + target + " HTTP/1.1\r\n"
+                "Host: localhost\r\n"
+                "Connection: close\r\n"
+                "\r\n";
+            beast::get_lowest_layer(*stream).expires_after(
+                std::chrono::seconds(kSocketTimeoutSec));
+            net::write(*stream, net::buffer(req));
+            return true;
         }
-
-        bool connect(int timeout_sec = kSocketTimeoutSec) {
-            try {
-                stream = std::make_unique<
-                    ssl::stream<beast::tcp_stream>>(io, ctx);
-
-                tcp::resolver resolver(io);
-                auto results = resolver.resolve(
-                    "127.0.0.1", std::to_string(kMtlsPort));
-
-                beast::get_lowest_layer(*stream).expires_after(
-                    std::chrono::seconds(timeout_sec));
-                beast::get_lowest_layer(*stream).connect(results);
-                beast::get_lowest_layer(*stream).expires_never();
-
-                stream->handshake(ssl::stream_base::client);
-                return true;
-            }
-            catch (const std::exception&) {
-                return false;
-            }
+        catch (const std::exception&) {
+            return false;
         }
+    }
 
-        bool send_request(const std::string& target = "/test") {
-            try {
-                std::string req =
-                    "GET " + target + " HTTP/1.1\r\n"
-                    "Host: localhost\r\n"
-                    "Connection: close\r\n"
-                    "\r\n";
-                beast::get_lowest_layer(*stream).expires_after(
-                    std::chrono::seconds(kSocketTimeoutSec));
-                net::write(*stream, net::buffer(req));
-                return true;
-            }
-            catch (const std::exception&) {
-                return false;
-            }
+    std::optional<http::response<http::string_body>> read_response(
+        int timeout_sec = kSocketTimeoutSec) {
+        try {
+            beast::flat_buffer buffer;
+            http::response<http::string_body> res;
+            beast::get_lowest_layer(*stream).expires_after(
+                std::chrono::seconds(timeout_sec));
+            http::read(*stream, buffer, res);
+            return res;
         }
-
-        std::optional<http::response<http::string_body>> read_response(
-            int timeout_sec = kSocketTimeoutSec) {
-            try {
-                beast::flat_buffer buffer;
-                http::response<http::string_body> res;
-                beast::get_lowest_layer(*stream).expires_after(
-                    std::chrono::seconds(timeout_sec));
-                http::read(*stream, buffer, res);
-                return res;
-            }
-            catch (const std::exception&) {
-                return std::nullopt;
-            }
+        catch (const std::exception&) {
+            return std::nullopt;
         }
-    };
+    }
+};
 
 class HttpsMtlsTest : public ::testing::Test {
 protected:
@@ -146,6 +147,12 @@ protected:
             return; 
         }
 
+        brazier::Router router_;
+
+        auto test_controller = std::make_shared<TestController>();
+
+        router_ << R(brazier::GET, "/test", test_controller, show);
+
         brazier::HttpsServer::TlsConfig tls;
         tls.cert_file = kServerCert;
         tls.key_file = kServerKey;
@@ -155,7 +162,7 @@ protected:
         tls.handshake_timeout = std::chrono::seconds(3);
 
         server_ = std::make_unique<brazier::HttpsServer>(
-            "127.0.0.1", kMtlsPort, tls);
+            "127.0.0.1", kMtlsPort, router_, tls);
 
         if (!server_->initialize()) {
             server_.reset();

@@ -31,12 +31,20 @@
 namespace beast = boost::beast;
 namespace http = beast::http;
 
+/** @brief HTTP request type handled by the HTTP router. */
 using Request = http::request<http::string_body>;
+/** @brief HTTP response type produced by HTTP route handlers. */
 using Response = http::response<http::string_body>;
+/** @brief Named path-parameter values extracted while matching a route. */
 using Params = std::unordered_map<std::string, std::string>;
 
 namespace brazier {
 
+    /**
+     * @brief Represents an HTTP route's path matcher and asynchronous handler.
+     *
+     * A Router stores Route objects after route definitions are registered.
+     */
     class Route {
         std::regex pathRegex_;
         std::vector<std::string> paramNames_;
@@ -44,11 +52,35 @@ namespace brazier {
         std::function<boost::asio::awaitable<void>(const Request&, Response&, const Params&)> handler_;
 
     public:
+        /**
+         * @brief Creates a route from a path pattern and handler.
+         * @param path Path pattern; segments prefixed with ':' are parameters.
+         * @param handler Asynchronous callback invoked for matching requests.
+         */
         Route(const std::string& path,
             std::function<boost::asio::awaitable<void>(const Request&, Response&, const Params&)> handler);
 
+        /**
+         * @brief Matches a request target against this route's path pattern.
+         * @param target Request target; any query string is ignored.
+         * @param outParams Receives values for named path parameters on a match.
+         * @return True if the target path matches; otherwise false.
+         */
         bool match(const std::string& target, Params& outParams) const;
+
+        /**
+         * @brief Invokes this route's asynchronous handler.
+         * @param req Request passed to the handler.
+         * @param res Response passed to the handler for population.
+         * @param params Path parameters extracted by match().
+         * @return An awaitable that completes when the handler finishes.
+         *
+         * If this route has no handler, the operation completes without
+         * invoking a callback.
+         */
         boost::asio::awaitable<void> process(const Request& req, Response& res, const Params& params) const;
+
+        /** @brief Returns the original path pattern used to create this route. */
         const std::string& path() const;
 
     private:

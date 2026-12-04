@@ -8,8 +8,13 @@
 
 #include "../include/brazier/server.hpp"
 
-brazier::Server::Server(const std::string& host, unsigned short port)
-    : port_(port), host_(host) {}
+brazier::Server::Server(const std::string& host, std::uint16_t port): port_(port), host_(host) {}
+
+void brazier::Server::setRouter(Router router) {
+    router_ = std::move(router);
+}
+
+brazier::Server::Server(const std::string& host, std::uint16_t port, Router routes): port_(port), host_(host), router_(std::move(routes)) {}
 
 bool brazier::Server::initialize() {
     try {
@@ -19,7 +24,8 @@ bool brazier::Server::initialize() {
         json drivers = ConfigManager::getGlobal().getJson("filesystem.drivers");
 
         for (auto& [name, cfg] : drivers.items()) {
-            if (name == "default") continue;
+            if (name == "default") 
+                continue;
 
             auto driver = std::make_shared<brazier::FileDriver>();
             driver->setRootPath(cfg.value("root", "./"));
@@ -32,8 +38,7 @@ bool brazier::Server::initialize() {
             StorageManager::getInstance().setDefaultDriver(def);
         }
 
-        keep_alive_timeout_ = std::chrono::seconds(
-            ConfigManager::getGlobal().get("protocol.keep_alive_timeout", 60));
+        keep_alive_timeout_ = std::chrono::seconds(ConfigManager::getGlobal().get("protocol.keep_alive_timeout", 60));
         max_connections_ = ConfigManager::getGlobal().get("protocol.max_connections", 10000);
 
         const tcp::endpoint endpoint(net::ip::make_address(host_), port_);
@@ -56,32 +61,29 @@ bool brazier::Server::initialize() {
 
                 const auto native = static_cast<platform::NativeSocket>(acc->native_handle());
 
-                if (!platform::set_reuse_port(native) && platform::has_reuse_port()) {
+                if (!platform::set_reuse_port(native) && platform::has_reuse_port())
                     Logger::log("SO_REUSEPORT setsockopt failed on worker " + std::to_string(i), "WARNING");
-                }
-                if (!platform::set_defer_accept(native, 1) && platform::has_defer_accept()) {
+
+                if (!platform::set_defer_accept(native, 1) && platform::has_defer_accept())
                     Logger::log("TCP_DEFER_ACCEPT setsockopt failed on worker " + std::to_string(i), "WARNING");
-                }
 
                 acc->bind(endpoint);
                 acc->listen(boost::asio::socket_base::max_listen_connections);
                 acceptors_.push_back(std::move(acc));
             }
 
-            work_guards_.push_back(std::make_unique<
-                net::executor_work_guard<net::io_context::executor_type>>(io->get_executor()));
+            work_guards_.push_back(std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io->get_executor()));
 
             io_contexts_.push_back(std::move(io));
         }
 
         initializeConnections();
-        RouterRegisterer::init(*io_contexts_[0]);
 
         Logger::log("HTTP Server initialized on " + host_ + ":" + std::to_string(port_) +
             " [io_contexts=" + std::to_string(io_count) +
             ", acceptors=" + std::to_string(acceptors_.size()) +
-            ", dispatch=" + (split_accept ? "round-robin" : "SO_REUSEPORT") + "]",
-            "SUCCESS");
+            ", dispatch=" + (split_accept ? "round-robin" : "SO_REUSEPORT") + "]", "SUCCESS");
+
         return true;
     }
     catch (const std::exception& e) {
@@ -96,16 +98,11 @@ void brazier::Server::run() {
         const bool split_accept = !platform::has_reuse_port();
 
         if (split_accept) {
-            net::co_spawn(*io_contexts_[0],
-                accept_and_dispatch(*acceptors_[0], 0),
-                net::detached);
+            net::co_spawn(*io_contexts_[0], accept_and_dispatch(*acceptors_[0], 0), net::detached);
         }
         else {
-            for (int i = 0; i < io_count; ++i) {
-                net::co_spawn(*io_contexts_[i],
-                    accept_loop(*acceptors_[i]),
-                    net::detached);
-            }
+            for (int i = 0; i < io_count; ++i)
+                net::co_spawn(*io_contexts_[i], accept_loop(*acceptors_[i]), net::detached);
         }
 
         for (auto& io : io_contexts_) {
@@ -113,25 +110,26 @@ void brazier::Server::run() {
             threads_.emplace_back([io_ptr] {
                 brazier::Engine::init(*io_ptr);
                 io_ptr->run();
-                });
+            });
         }
 
         shutdown_flag_.store(false, std::memory_order_release);
         stats_thread_ = std::thread([this] {
             while (!shutdown_flag_.load(std::memory_order_acquire)) {
                 std::this_thread::sleep_for(10s);
-                if (shutdown_flag_.load(std::memory_order_acquire)) break;
-                Logger::log("STATS - Active connections: " + std::to_string(connection_count_.load()) +
-                    ", Total requests: " + std::to_string(total_requests_.load()), "INFO");
-            }
-            });
-       
-        Logger::log("Starting " + std::to_string(io_count) + " io_context(s) over " +
-            std::to_string(threads_.size()) + " thread(s)", "INFO");
 
-        for (auto& t : threads_) {
-            if (t.joinable()) t.join();
-        }
+                if (shutdown_flag_.load(std::memory_order_acquire)) 
+                    break;
+
+                Logger::log("STATS - Active connections: " + std::to_string(connection_count_.load()) + ", Total requests: " + std::to_string(total_requests_.load()), "INFO");
+            }
+        });
+
+        Logger::log("Starting " + std::to_string(io_count) + " io_context(s) over " + std::to_string(threads_.size()) + " thread(s)", "INFO");
+
+        for (auto& t : threads_)
+            if (t.joinable()) 
+                t.join();
     }
     catch (const std::exception& e) {
         Logger::log("Server run failed: " + std::string(e.what()), "ERROR");
@@ -140,6 +138,11 @@ void brazier::Server::run() {
 }
 
 void brazier::Server::stop() {
+    if (shutting_down_.exchange(true, std::memory_order_acq_rel)) {
+        Logger::log("HTTP Server stop() ignored (already stopping/stopped)", "INFO");
+        return;
+    }
+
     Logger::log("HTTP Server stopping...", "INFO");
     shutdown_flag_.store(true);
     shutting_down_.store(true);
@@ -148,20 +151,22 @@ void brazier::Server::stop() {
         boost::system::error_code ignore;
         acc->close(ignore);
     }
-    for (auto& wg : work_guards_) wg.reset();
-    for (auto& io : io_contexts_) io->stop();
+    for (auto& wg : work_guards_) 
+        wg.reset();
+    for (auto& io : io_contexts_) 
+        io->stop();
 
     if (stats_thread_.joinable()) stats_thread_.join();
     Logger::log("HTTP Server stopped", "INFO");
 }
 
-unsigned short brazier::Server::getPort() const { return port_; }
+std::uint16_t brazier::Server::getPort() const { return port_; }
 const std::string& brazier::Server::getHost() const { return host_; }
 
 void brazier::Server::initializeConnections() {
     try {
         Queue::connect(ConfigManager::getGlobal().get("nosql.host", "127.0.0.1"),
-            ConfigManager::getGlobal().get("nosql.port", 6379));
+        ConfigManager::getGlobal().get("nosql.port", 6379));
     }
     catch (const std::exception& e) {
         Logger::log("Connection to queue failed: " + std::string(e.what()), "ERROR");
@@ -169,7 +174,7 @@ void brazier::Server::initializeConnections() {
 
     try {
         Cache::connect(ConfigManager::getGlobal().get("redis.host", "127.0.0.1"),
-            ConfigManager::getGlobal().get("redis.port", 6379));
+        ConfigManager::getGlobal().get("redis.port", 6379));
     }
     catch (const std::exception& e) {
         Logger::log("Connection to NOSQL database failed: " + std::string(e.what()), "ERROR");
@@ -199,8 +204,8 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
                     timed_out = true;
                     socket.cancel();
                 }
-                });
-            };
+            });
+        };
 
         reset_timer();
 
@@ -210,9 +215,11 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
 
             co_await http::async_read(socket, buffer, req, net::redirect_error(net::use_awaitable, ec));
 
-            if (ec == http::error::end_of_stream) break;
+            if (ec == http::error::end_of_stream) 
+                break;
             if (ec) {
-                if (ec == net::error::operation_aborted) break;
+                if (ec == net::error::operation_aborted) 
+                    break;
                 throw boost::system::system_error(ec);
             }
 
@@ -226,7 +233,7 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
             res.set(http::field::connection, keep_alive ? "keep-alive" : "close");
             res.set(http::field::server, "brazier");
 
-            co_await Router::handle_request(req, res);
+            co_await router_.handle_request(req, res);
 
             if (res.body().empty() && res.count(http::field::content_length) == 0) {
                 res.content_length(0);
@@ -239,7 +246,9 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
             co_await http::async_write(socket, res, net::use_awaitable);
 
             buffer.consume(buffer.size());
-            if (!keep_alive) break;
+
+            if (!keep_alive) 
+                break;
         }
 
         idle_timer.cancel();
@@ -256,6 +265,7 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
     }
 
     connection_count_--;
+
     co_return;
 }
 
@@ -287,7 +297,8 @@ net::awaitable<void> brazier::Server::accept_and_dispatch(tcp::acceptor& accepto
     int next = 0;
 
     for (;;) {
-        if (shutting_down_.load(std::memory_order_acquire)) co_return;
+        if (shutting_down_.load(std::memory_order_acquire)) 
+            co_return;
 
         const int idx = worker_begin + (next++ % worker_count);
 
@@ -297,7 +308,8 @@ net::awaitable<void> brazier::Server::accept_and_dispatch(tcp::acceptor& accepto
         co_await acceptor.async_accept(socket, net::redirect_error(net::use_awaitable, ec));
 
         if (ec) {
-            if (ec == net::error::operation_aborted || shutting_down_.load(std::memory_order_acquire)) co_return;
+            if (ec == net::error::operation_aborted || shutting_down_.load(std::memory_order_acquire)) 
+                co_return;
             Logger::log("Accept error: " + ec.message(), "ERROR");
             continue;
         }
