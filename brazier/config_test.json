@@ -7,6 +7,7 @@
   "https_server": {
     "host": "0.0.0.0",
     "port": 8443,
+    "enabled": true,
     "tls": {
       "cert_file": "app/certs/server.crt",
       "key_file": "app/certs/server.key",

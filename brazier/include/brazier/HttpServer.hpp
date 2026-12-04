@@ -56,8 +56,9 @@ namespace brazier {
     private:
         net::io_context io_;
         tcp::acceptor acceptor_;
-        unsigned short port_;
+        std::uint16_t port_;
         std::string host_;
+        Router router_;
         std::vector<std::thread> threads_;
         std::unique_ptr<net::executor_work_guard<net::io_context::executor_type>> work_guard_;
 
@@ -68,14 +69,25 @@ namespace brazier {
         std::atomic<bool> shutdown_flag_{ false };
 
     public:
-        HttpServer(const std::string& host, unsigned short port);
+        Server(const std::string& host, std::uint16_t port);
+
+        /**
+         * @brief Creates an HTTP server with the specified routes.
+         * @param host Address on which the server listens.
+         * @param port Port on which the server listens.
+         * @param routes Router containing the routes used by this server.
+         */
+        Server(const std::string& host, std::uint16_t port, Router routes);
+
+        /** @brief Replaces this server's router with the supplied routes. */
+        void setRouter(Router router);
 
         bool initialize();
 
         void run();
         void stop();
 
-        unsigned short getPort() const;
+        std::uint16_t getPort() const;
         const std::string& getHost() const;
 
     private:
