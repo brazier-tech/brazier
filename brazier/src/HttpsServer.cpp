@@ -1,3 +1,4 @@
+
 /*
  * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
  * SPDX-License-Identifier: LGPL-3.0-or-later
@@ -20,13 +21,13 @@
 
 #include "../include/brazier/HttpsServer.hpp"
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port) : port_(port), host_(host) {}
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port) : HttpServer(host, port), port_(port), host_(host) {}
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, const TlsConfig& tls) : port_(port), host_(host), tls_(tls), tls_config_from_user_(true) {}
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, const TlsConfig& tls) : HttpServer(host, port), port_(port), host_(host), tls_(tls), tls_config_from_user_(true) {}
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes) : port_(port), host_(host), router_(std::move(routes)) {}
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes) : HttpServer(host, port), port_(port), host_(host), router_(std::move(routes)) {}
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes, const TlsConfig& tls) : port_(port), host_(host), router_(std::move(routes)), tls_(tls), tls_config_from_user_(true) {}
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes, const TlsConfig& tls) : HttpServer(host, port), port_(port), host_(host), router_(std::move(routes)), tls_(tls), tls_config_from_user_(true) {}
 
 void brazier::HttpsServer::setRouter(Router router) {
     router_ = std::move(router);

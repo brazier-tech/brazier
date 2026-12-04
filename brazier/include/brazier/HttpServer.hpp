@@ -52,7 +52,7 @@ using namespace std::chrono_literals;
 
 namespace brazier {
 
-    class Server {
+    class HttpServer {
     private:
         net::io_context io_;
         tcp::acceptor acceptor_;
@@ -65,11 +65,11 @@ namespace brazier {
         std::atomic<int> connection_count_{ 0 };
         std::atomic<int> total_requests_{ 0 };
 
-        std::thread stats_thread_;                   
+        std::thread stats_thread_;
         std::atomic<bool> shutdown_flag_{ false };
 
     public:
-        Server(const std::string& host, std::uint16_t port);
+        HttpServer(const std::string& host, std::uint16_t port);
 
         /**
          * @brief Creates an HTTP server with the specified routes.
@@ -77,7 +77,7 @@ namespace brazier {
          * @param port Port on which the server listens.
          * @param routes Router containing the routes used by this server.
          */
-        Server(const std::string& host, std::uint16_t port, Router routes);
+        HttpServer(const std::string& host, std::uint16_t port, Router routes);
 
         /** @brief Replaces this server's router with the supplied routes. */
         void setRouter(Router router);

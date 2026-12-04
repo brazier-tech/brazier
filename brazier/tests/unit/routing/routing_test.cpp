@@ -114,8 +114,8 @@ bool IsServerRunning() {
 class RoutingTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
-        if (g_test_server) {
-            g_test_server->setRouter(BuildHttpRoutingTestRouter());
+        if (g_test_http_server) {
+            g_test_http_server->setRouter(BuildHttpRoutingTestRouter());
         }
         server_available_ = IsServerRunning();
     }
@@ -166,21 +166,21 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
     isolated_routes << R(GET, "/isolated", controller, isolated);
 
     struct ServerGuard {
-        std::shared_ptr<brazier::Server> server;
+        std::shared_ptr<brazier::HttpServer> HttpServer;
         std::thread thread;
 
         ~ServerGuard() {
-            if (server) {
-                server->stop();
+            if (HttpServer) {
+                HttpServer->stop();
             }
             if (thread.joinable()) {
                 thread.join();
             }
         }
-    } guard{ std::make_shared<brazier::Server>("127.0.0.1", isolated_port, std::move(isolated_routes)), {} };
+    } guard{ std::make_shared<brazier::HttpServer>("127.0.0.1", isolated_port, std::move(isolated_routes)), {} };
 
-    ASSERT_TRUE(guard.server->initialize());
-    guard.thread = std::thread([server = guard.server] {
+    ASSERT_TRUE(guard.HttpServer->initialize());
+    guard.thread = std::thread([server = guard.HttpServer] {
         try {
             server->run();
         }

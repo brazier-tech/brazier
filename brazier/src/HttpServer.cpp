@@ -6,23 +6,23 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#include "../include/brazier/server.hpp"
+#include "../include/brazier/HttpServer.hpp"
 
-brazier::Server::Server(const std::string& host, std::uint16_t port) : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)) , port_(port), host_(host) {
+brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port) : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)) , port_(port), host_(host) {
     acceptor_.set_option(tcp::acceptor::reuse_address(true));
     work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
 }
 
-void brazier::Server::setRouter(Router router) {
+void brazier::HttpServer::setRouter(Router router) {
     router_ = std::move(router);
 }
 
-brazier::Server::Server(const std::string& host, std::uint16_t port, Router routes) : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)), port_(port), host_(host), router_(std::move(routes)) {
+brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes) : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)), port_(port), host_(host), router_(std::move(routes)) {
     acceptor_.set_option(tcp::acceptor::reuse_address(true));
     work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
 }
 
-bool brazier::Server::initialize() {
+bool brazier::HttpServer::initialize() {
     try {
         Logger::init("debug.log");
         Logger::registerSignalHandlers();
@@ -54,7 +54,7 @@ bool brazier::Server::initialize() {
     }
 }
 
-void brazier::Server::run() {
+void brazier::HttpServer::run() {
     try {
         net::co_spawn(io_, accept_loop(), net::detached);
 
@@ -92,7 +92,7 @@ void brazier::Server::run() {
     }
 }
 
-void brazier::Server::stop() {
+void brazier::HttpServer::stop() {
     shutdown_flag_.store(true);
 
     work_guard_.reset();
@@ -104,10 +104,10 @@ void brazier::Server::stop() {
     Logger::log("Server stopped", "INFO");
 }
 
-std::uint16_t brazier::Server::getPort() const { return port_; }
-const std::string& brazier::Server::getHost() const { return host_; }
+std::uint16_t brazier::HttpServer::getPort() const { return port_; }
+const std::string& brazier::HttpServer::getHost() const { return host_; }
 
-void brazier::Server::initializeConnections() {
+void brazier::HttpServer::initializeConnections() {
     try {
         Queue::connect(ConfigManager::getGlobal().get("nosql.host", "127.0.0.1"),
             ConfigManager::getGlobal().get("nosql.port", 6379));
@@ -126,7 +126,8 @@ void brazier::Server::initializeConnections() {
 
 }
 
-net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
+
+net::awaitable<void> brazier::HttpServer::handle_connection(tcp::socket socket) {
     connection_count_++;
 
     try {
@@ -218,7 +219,7 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
     co_return;
 }
 
-net::awaitable<void> brazier::Server::accept_loop() {
+net::awaitable<void> brazier::HttpServer::accept_loop() {
     for (;;) {
         tcp::socket socket = co_await acceptor_.async_accept(net::use_awaitable);
         net::co_spawn(io_, handle_connection(std::move(socket)), net::detached);
