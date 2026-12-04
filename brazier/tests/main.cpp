@@ -41,8 +41,7 @@ namespace {
     bool WaitForServer(const std::string& host, int port, int max_attempts = 30) {
         boost::asio::io_context io;
         boost::asio::ip::tcp::socket socket(io);
-        boost::asio::ip::tcp::endpoint endpoint(
-            boost::asio::ip::make_address(host), port);
+        boost::asio::ip::tcp::endpoint endpoint(boost::asio::ip::make_address(host), port);
 
         for (int i = 0; i < max_attempts; ++i) {
             boost::system::error_code ec;
@@ -64,12 +63,10 @@ int main(int argc, char** argv) {
         brazier::ConfigManager::initGlobal("config_test.json");
         brazier::ConfigManager::getGlobal().setAutoSave(false);
 
-        host_global = normalizeHost(
-            brazier::ConfigManager::getGlobal().get("server.host", std::string("127.0.0.1")));
+        host_global = normalizeHost(brazier::ConfigManager::getGlobal().get("server.host", std::string("127.0.0.1")));
         port_global = brazier::ConfigManager::getGlobal().get<int>("server.port", 3502);
 
-        https_host_global = normalizeHost(
-            brazier::ConfigManager::getGlobal().get("https_server.host", std::string("127.0.0.1")));
+        https_host_global = normalizeHost(brazier::ConfigManager::getGlobal().get("https_server.host", std::string("127.0.0.1")));
         https_port_global = brazier::ConfigManager::getGlobal().get<int>("https_server.port", 8443);
 
         if (kStartHttpServer) {
@@ -85,14 +82,12 @@ int main(int argc, char** argv) {
                     g_test_server->run();
                 }
                 catch (const std::exception& e) {
-                    brazier::Logger::log("HTTP test server error: " +
-                        std::string(e.what()), "ERROR");
+                    brazier::Logger::log("HTTP test server error: " + std::string(e.what()), "ERROR");
                 }
                 });
 
-            if (!WaitForServer(host_global, port_global)) {
+            if (!WaitForServer(host_global, port_global))
                 brazier::Logger::log("HTTP server failed to start within timeout", "ERROR");
-            }
         }
 
         if (kStartHttpsServer) {

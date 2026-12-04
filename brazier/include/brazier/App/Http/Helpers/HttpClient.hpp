@@ -39,6 +39,8 @@
 #include <boost/beast/version.hpp>
 #include <nlohmann/json.hpp>
 #include <brazier/log/Logger.hpp>
+#include <boost/asio/redirect_error.hpp>
+#include <boost/asio/cancel_after.hpp>
 
 namespace brazier {
 

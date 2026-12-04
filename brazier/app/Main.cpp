@@ -34,7 +34,7 @@ int main() {
 
         brazier::ConfigManager::initGlobal("config_test.json");
         brazier::ConfigManager::getGlobal().setAutoSave(false);
-        std::string https_server_host = brazier::ConfigManager::getGlobal().get("https_server.host", "0.0.0.0");
+        /*std::string https_server_host = brazier::ConfigManager::getGlobal().get("https_server.host", "0.0.0.0");
         int https_server_port = brazier::ConfigManager::getGlobal().get("https_server.port", 8443);
         
         brazier::Logger::log("HTTPS server: " + https_server_host + ":" + std::to_string(https_server_port), "INFO");
@@ -61,14 +61,11 @@ int main() {
                 }
             }            
             });
-
+        */
         std::string server_host = brazier::ConfigManager::getGlobal().get("server.host", "0.0.0.0");
         int server_port = brazier::ConfigManager::getGlobal().get("server.port", 3502);
 
         brazier::Server http_server(server_host, server_port, std::move(routes));
-
-        brazier::ConfigManager::initGlobal("config_test.json");
-        brazier::ConfigManager::getGlobal().setAutoSave(false);
 
         brazier::Logger::log("HTTP server: " + server_host + ":" + std::to_string(server_port), "INFO");
 

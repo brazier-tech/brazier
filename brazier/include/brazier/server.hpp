@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #pragma once
@@ -31,10 +19,12 @@
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/config.hpp>
+
 #include <thread>
 #include <vector>
 #include <memory>
 #include <atomic>
+
 #include "vendor/Handlers/ENV.hpp"
 #include "Database/Queue.hpp"
 #include "Database/Cache.hpp"
@@ -43,6 +33,8 @@
 #include "Engine.hpp"
 #include "Filesystem/Filesystem.hpp"
 #include "vendor/ConfigManager.hpp"
+#include "Platform/SystemInfo.hpp"
+#include "Platform/SocketOptions.hpp"
 
 namespace beast = boost::beast;
 namespace http = beast::http;
@@ -52,23 +44,99 @@ using namespace std::chrono_literals;
 
 namespace brazier {
 
+    /**
+     * @brief Asynchronous HTTP/1.1 server.
+     *
+     * Each Server instance owns one or more boost::asio::io_context objects and runs them on the number of threads reported by
+     * platform::get_thread_count(). How incoming connections are distributed across those io_contexts depends on the platform:
+     *
+     * - If SO_REUSEPORT is available, every io_context opens its own acceptor on the same endpoint, and the kernel load-balances new connections.
+     * - Otherwise, a single acceptor is opened on the first io_context and accepted sockets are dispatched to workers in round-robin order.
+     *
+     * A Server has three distinct lifecycle phases:
+     *
+     * 1. Construction — only stores configuration; no sockets are opened.
+     * 2. initialize() — opens, binds, and listens on all acceptors, and establishes optional auxiliary connections (Queue, Cache).
+     * 3. run() — spawns accept loops and worker threads, then blocks the calling thread until stop() is called and all workers have exited.
+     *
+     * Router registration via setRouter() must happen **before** run() is
+     * called. Concurrent dispatch of requests (inside run()) and mutation of
+     * the router is not synchronized and results in undefined behavior.
+     *
+     * @par Thread safety
+     * - initialize() and setRouter() are not thread-safe; call them from a single thread before run().
+     * - run() must be invoked exactly once, from a single thread, and blocks until the server is fully stopped.
+     * - stop() is safe to call from any thread, but must not overlap with a concurrent call to initialize(). 
+     *   Calling stop() more than once is a no-op after the first invocation.
+     */
     class Server {
     private:
-        net::io_context io_;
-        tcp::acceptor acceptor_;
-        std::uint16_t port_;
-        std::string host_;
-        Router router_;
-        std::vector<std::thread> threads_;
-        std::unique_ptr<net::executor_work_guard<net::io_context::executor_type>> work_guard_;
+        /** @brief io_context instances owned by this server (one per worker). */
+        std::vector<std::unique_ptr<net::io_context>> io_contexts_;
 
+        /**
+         * @brief TCP acceptors owned by this server.
+         *
+         * Contains either one acceptor (round-robin dispatch mode) or one
+         * acceptor per io_context (SO_REUSEPORT mode), depending on the
+         * platform capabilities detected during initialize().
+         */
+        std::vector<std::unique_ptr<tcp::acceptor>>   acceptors_;
+
+        /**
+         * @brief Work guards keeping each io_context alive while run() awaits shutdown.
+         *
+         * They are reset by stop() so that io_context::run() returns once all pending handlers have drained.
+         */
+        std::vector<std::unique_ptr<net::executor_work_guard<net::io_context::executor_type>>> work_guards_;
+
+        /** @brief TCP port the server binds to. */
+        std::uint16_t port_;
+
+        /** @brief Host/address the server binds to. */
+        std::string host_;
+
+        /** @brief Router used to dispatch incoming requests to handlers. */
+        Router router_;
+
+        /** @brief Worker threads executing io_context::run() for each io_context. */
+        std::vector<std::thread> threads_;
+
+        /** @brief Number of currently active client connections. */
         std::atomic<int> connection_count_{ 0 };
+
+        /** @brief Number of successfully parsed requests since start. */
         std::atomic<int> total_requests_{ 0 };
 
-        std::thread stats_thread_;                   
+        /** @brief Thread periodically logging statistics. */
+        std::thread stats_thread_;
+
+        /** @brief Signals the stats thread to exit. */
         std::atomic<bool> shutdown_flag_{ false };
 
+        /**
+         * @brief Set to true once stop() has begun shutting the server down.
+         *
+         * Also consulted by accept loops to stop accepting new connections.
+         * Used to make stop() idempotent.
+         */
+        std::atomic<bool> shutting_down_{ false };
+
+        /** @brief Maximum number of simultaneous client connections. */
+        int max_connections_ = 10000;
+
+        /** @brief Idle timeout applied to keep-alive connections. */
+        std::chrono::seconds keep_alive_timeout_{ 60 };
+
     public:
+        /**
+         * @brief Constructs an HTTP server without routes.
+         * @param host Address on which the server will listen.
+         * @param port Port on which the server will listen.
+         *
+         * No sockets are opened by this constructor. The server is not usable until initialize() has been called. 
+         * Routes must be registered with setRouter() before run() is invoked.
+         */
         Server(const std::string& host, std::uint16_t port);
 
         /**
@@ -76,24 +144,120 @@ namespace brazier {
          * @param host Address on which the server listens.
          * @param port Port on which the server listens.
          * @param routes Router containing the routes used by this server.
+         *
+         * No sockets are opened by this constructor. The server is not usable until initialize() has been called.
          */
         Server(const std::string& host, std::uint16_t port, Router routes);
 
-        /** @brief Replaces this server's router with the supplied routes. */
+        /**
+         * @brief Replaces this server's router with the supplied routes.
+         * @param router Router to install; the previous one is discarded.
+         *
+         * Must not be called concurrently with run() or after run() has begun dispatching requests. 
+         * Router mutation during request dispatch is undefined behavior.
+         */
         void setRouter(Router router);
 
+        /**
+         * @brief Opens, binds, and listens on the configured endpoints.
+         * @return @c true on success, @c false if initialization failed.
+         *
+         * Creates one io_context per worker thread, opens an acceptor for each
+         * (or a single acceptor in round-robin mode), applies socket options
+         * (SO_REUSEADDR, SO_REUSEPORT, TCP_DEFER_ACCEPT), and binds to
+         * (host_, port_). Also attempts to connect to the optional Queue and
+         * Cache backends; failures there are logged but do not fail initialization.
+         *
+         * On failure, any partially initialized state is reported via the log;
+         * the function returns @c false without throwing.
+         *
+         * @note Must be called exactly once, from a single thread, before
+         * run(). Not thread-safe.
+         */
         bool initialize();
 
+        /**
+         * @brief Spawns accept loops and worker threads, then blocks until shutdown completes.
+         *
+         * On entry, spawns the accept coroutine(s) on the appropriate
+         * io_context(s) and starts one worker thread per io_context, each
+         * calling brazier::Engine::init() followed by io_context::run(). Also
+         * starts the statistics thread. The calling thread then joins all
+         * worker threads, so run() returns only after stop() has been called
+         * and all workers have drained their handlers.
+         *
+         * Exceptions thrown by worker threads are captured and logged; 
+         * the corresponding thread exits.
+         *
+         * @note run() must be invoked at most once and from a single thread.
+         * To stop the server, call stop() from another thread; 
+         * run() will return once shutdown has completed.
+         */
         void run();
+
+        /**
+         * @brief Requests a graceful shutdown of the server.
+         *
+         * Sets the shutdown flags, closes all acceptors, resets the work
+         * guards, and stops the io_contexts. Joins the statistics thread.
+         * Idempotent: subsequent calls after the first are no-ops.
+         *
+         * stop() does not join worker threads created by run(); callers that
+         * invoked run() in a separate thread must join that thread themselves
+         * to ensure all workers have finished before destroying the Server.
+         *
+         * Safe to call from any thread. Must not be called concurrently with initialize().
+         */
         void stop();
 
+        /**
+         * @brief Returns the TCP port the server is configured to bind to.
+         * @return The port passed to the constructor.
+         */
         std::uint16_t getPort() const;
+
+        /**
+         * @brief Returns the host/address the server is configured to bind to.
+         * @return The host string passed to the constructor.
+         */
         const std::string& getHost() const;
 
     private:
+        /**
+         * @brief Establishes connections to the optional Queue and Cache backends.
+         *
+         * Both connections are best-effort: failures are logged but do not prevent the server from serving HTTP traffic.
+         */
         void initializeConnections();
 
+        /**
+         * @brief Coroutine handling a single accepted client connection.
+         * @param socket Accepted TCP socket, taken by value.
+         *
+         * Reads requests in a keep-alive loop, dispatches each one through router_.handle_request(), and writes the response. 
+         * Enforces the idle timeout and decrements connection_count_ on exit, regardless of how the coroutine terminates.
+         */
         net::awaitable<void> handle_connection(tcp::socket socket);
-        net::awaitable<void> accept_loop();
+
+        /**
+         * @brief Coroutine accepting connections on one acceptor.
+         * @param acceptor Acceptor bound to the server endpoint.
+         *
+         * Used in SO_REUSEPORT mode, where each worker io_context has its own acceptor. 
+         * Spawns handle_connection() for each accepted socket.
+         * Exits when shutting_down_ is set or the acceptor is closed.
+         */
+        net::awaitable<void> accept_loop(tcp::acceptor& acceptor);
+
+        /**
+         * @brief Coroutine accepting connections and dispatching them round-robin across worker io_contexts.
+         * @param acceptor Acceptor bound to the server endpoint.
+         * @param worker_begin Index of the first worker io_context that may receive connections.
+         *
+         * Used in round-robin mode (no SO_REUSEPORT). 
+         * Each accepted socket is constructed on the io_context chosen for it, 
+         * and handle_connection() is spawned on that io_context.
+         */
+        net::awaitable<void> accept_and_dispatch(tcp::acceptor& acceptor, int worker_begin);
     };
 }
