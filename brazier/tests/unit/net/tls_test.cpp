@@ -126,3 +126,80 @@ TEST_F(TlsClientTest, ReadResponse) {
 
     EXPECT_EQ(response.result_int(), 404);
 }
+
+TEST_F(TlsClientTest, SendWithoutConnectThrows) {
+    auto client = make_client();
+
+    EXPECT_THROW(
+        run<void>([&client]() -> boost::asio::awaitable<void> {
+            std::string request =
+                "GET / HTTP/1.1\r\n"
+                "Host: localhost\r\n"
+                "Connection: close\r\n\r\n";
+
+            co_await client.send_raw(std::move(request));
+            }),
+        std::exception
+    );
+}
+
+TEST_F(TlsClientTest, ReadWithoutConnectThrows) {
+    auto client = make_client();
+
+    EXPECT_THROW(
+        run<void>([&client]() -> boost::asio::awaitable<void> {
+            co_await client.read_response();
+            }),
+        std::exception
+    );
+}
+
+TEST_F(TlsClientTest, MultipleConnectCallsSucceed) {
+    EXPECT_NO_THROW(
+        run<void>([this]() -> boost::asio::awaitable<void> {
+            auto client = make_client();
+            client.set_ca(ca_cert());
+
+            co_await client.connect();
+            co_await client.connect();
+            })
+    );
+}
+
+TEST_F(TlsClientTest, InvalidCaPathThrowsImmediately) {
+    auto client = make_client();
+
+    EXPECT_THROW(
+        client.set_ca("not_existing.crt"),
+        std::exception
+    );
+}
+
+TEST_F(TlsClientTest, InvalidHttpRequest) {
+    EXPECT_THROW(
+        run<void>([this]() -> boost::asio::awaitable<void> {
+            auto client = make_client();
+            client.set_ca(ca_cert());
+
+            co_await client.connect();
+
+            co_await client.send_raw("broken");
+
+            auto response = co_await client.read_response();
+        }),
+        std::exception
+    );
+}
+
+TEST_F(TlsClientTest, ConnectWithWrongHostnameFails) {
+    EXPECT_THROW(
+        run<void>([this]() -> boost::asio::awaitable<void> {
+            auto client = make_client("127.0.0.2", https_port_global);
+
+            client.set_ca(ca_cert());
+
+            co_await client.connect();
+        }),
+        std::exception
+    );
+}

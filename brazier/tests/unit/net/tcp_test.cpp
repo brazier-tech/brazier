@@ -113,3 +113,47 @@ TEST_F(TcpClientTest, ReadResponseWithTimeout) {
 
     EXPECT_EQ(response.result_int(), 404);
 }
+
+TEST_F(TcpClientTest, SendWithoutConnectThrows) {
+    EXPECT_THROW(
+        run([this]() -> brazier::awaitable<void> {
+            auto client = make_client();
+
+            std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
+
+            co_await client.send_raw(std::move(request));
+        }),
+        std::exception
+    );
+}
+
+TEST_F(TcpClientTest, ReadWithoutConnectThrows) {
+    EXPECT_THROW(
+        run([this]() -> brazier::awaitable<void> {
+            auto client = make_client();
+
+            auto response = co_await client.read_response();
+        }),
+        std::exception
+    );
+}
+
+TEST_F(TcpClientTest, ResponseContainsValidHttpData) {
+    auto response =
+        run([this]()->brazier::awaitable<brazier::http::response<brazier::http::string_body>> {
+
+        auto client = make_client();
+
+        co_await client.connect();
+
+        std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
+
+        co_await client.send_raw(std::move(request));
+
+        co_return co_await client.read_response();
+    });
+
+    EXPECT_EQ(response.version(), 11);
+    EXPECT_EQ(response.result_int(), 404);
+    EXPECT_FALSE(response.reason().empty());
+}

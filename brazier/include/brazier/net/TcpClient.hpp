@@ -91,17 +91,17 @@ namespace brazier {
         awaitable<void> connect();
 
         /**
-         **@brief Sends raw bytes over the es*ablished TCP connection.
+         * @brief Sends raw bytes over the established TCP connection.
          *
-         * @pa*am[in] data Bytes to send. Passed *y value so the buffer
-         * remains v*lid across suspension points.
+         * @param[in] data Bytes to send. Passed by value so the buffer
+         * remains valid across suspension points.
          *
-         * @throws std::runtime_error If the*socket is not connected.
-         * @throw* boost::system::system_error If th* write operation fails.
+         * @throws std::runtime_error If the socket is not connected.
+         * @throws boost::system::system_error If the write operation fails.
          *
-         * @det*ils
-         * The coroutine completes onl* after the entire buffer has been
-        ** successfully transmitted.
+         * @details
+         * The coroutine completes only after the entire buffer has been
+         * successfully transmitted.
          */
         awaitable<void> send_raw(std::string data);
 
