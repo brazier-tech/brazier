@@ -1,3 +1,4 @@
+
 /*
  * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
  * SPDX-License-Identifier: LGPL-3.0-or-later
@@ -21,11 +22,13 @@
 #include "../include/brazier/HttpsServer.hpp"
 
 brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port)
-    : port_(port), host_(host) {}
+    : port_(port), host_(host) {
+}
 
 brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port,
     const TlsConfig& tls)
-    : port_(port), host_(host), tls_(tls), tls_config_from_user_(true) {}
+    : port_(port), host_(host), tls_(tls), tls_config_from_user_(true) {
+}
 
 void brazier::HttpsServer::setTlsConfig(const TlsConfig& tls) {
     tls_ = tls;

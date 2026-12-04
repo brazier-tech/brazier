@@ -29,7 +29,7 @@
 #include "../include/brazier/Http"
 #include "../include/brazier/Engine.hpp"
 
-extern std::shared_ptr<brazier::Server> g_test_server;
+extern std::shared_ptr<brazier::HttpServer> g_test_server;
 extern std::atomic<bool> g_server_ready;
 extern std::thread g_server_thread;
 
@@ -41,5 +41,6 @@ extern std::string host_global;
 extern int         https_port_global;
 extern std::string https_host_global;
 
-constexpr bool kStartHttpServer = false;
-constexpr bool kStartHttpsServer = true;
+
+constexpr bool kStartHttpServer = true;
+constexpr bool kStartHttpsServer = false;

@@ -52,7 +52,7 @@ using namespace std::chrono_literals;
 
 namespace brazier {
 
-    class Server {
+    class HttpServer {
     private:
         net::io_context io_;
         tcp::acceptor acceptor_;
@@ -64,11 +64,11 @@ namespace brazier {
         std::atomic<int> connection_count_{ 0 };
         std::atomic<int> total_requests_{ 0 };
 
-        std::thread stats_thread_;                   
+        std::thread stats_thread_;
         std::atomic<bool> shutdown_flag_{ false };
 
     public:
-        Server(const std::string& host, unsigned short port);
+        HttpServer(const std::string& host, unsigned short port);
 
         bool initialize();
 
