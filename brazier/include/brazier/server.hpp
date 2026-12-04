@@ -150,13 +150,6 @@ namespace brazier {
         Server(const std::string& host, std::uint16_t port, Router routes);
 
         /**
-         * @brief Stops the server if it is still running.
-         *
-         * Equivalent to calling stop(). Safe to invoke even if the server was never initialized or has already been stopped.
-         */
-        ~Server() { stop(); }
-
-        /**
          * @brief Replaces this server's router with the supplied routes.
          * @param router Router to install; the previous one is discarded.
          *
