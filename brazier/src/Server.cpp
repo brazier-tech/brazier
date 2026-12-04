@@ -156,7 +156,9 @@ void brazier::Server::stop() {
     for (auto& io : io_contexts_) 
         io->stop();
 
-    if (stats_thread_.joinable()) stats_thread_.join();
+    if (stats_thread_.joinable()) 
+        stats_thread_.join();
+
     Logger::log("HTTP Server stopped", "INFO");
 }
 
@@ -165,16 +167,20 @@ const std::string& brazier::Server::getHost() const { return host_; }
 
 void brazier::Server::initializeConnections() {
     try {
-        Queue::connect(ConfigManager::getGlobal().get("nosql.host", "127.0.0.1"),
-        ConfigManager::getGlobal().get("nosql.port", 6379));
+        std::string nosql_host = ConfigManager::getGlobal().get("nosql.host", "127.0.0.1");
+        int nosql_port = ConfigManager::getGlobal().get("nosql.port", 6379);
+
+        Queue::connect(nosql_host, nosql_port);
     }
     catch (const std::exception& e) {
         Logger::log("Connection to queue failed: " + std::string(e.what()), "ERROR");
     }
 
     try {
-        Cache::connect(ConfigManager::getGlobal().get("redis.host", "127.0.0.1"),
-        ConfigManager::getGlobal().get("redis.port", 6379));
+        std::string redis_host = ConfigManager::getGlobal().get("redis.host", "127.0.0.1");
+        int redis_port = ConfigManager::getGlobal().get("redis.port", 6379);
+
+        Cache::connect(redis_host, redis_port);
     }
     catch (const std::exception& e) {
         Logger::log("Connection to NOSQL database failed: " + std::string(e.what()), "ERROR");
@@ -310,13 +316,16 @@ net::awaitable<void> brazier::Server::accept_and_dispatch(tcp::acceptor& accepto
         if (ec) {
             if (ec == net::error::operation_aborted || shutting_down_.load(std::memory_order_acquire)) 
                 co_return;
+
             Logger::log("Accept error: " + ec.message(), "ERROR");
+
             continue;
         }
 
         if (connection_count_.load(std::memory_order_acquire) >= max_connections_) {
             boost::system::error_code ignore;
             socket.close(ignore);
+
             continue;
         }
 
