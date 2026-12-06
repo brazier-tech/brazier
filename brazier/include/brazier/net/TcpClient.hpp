@@ -106,26 +106,6 @@ namespace brazier {
         awaitable<void> send_raw(std::string data);
 
         /**
-         * @brief Probes whether the TCP connection has been closed.
-         *
-         * @param[in] timeout Maximum time to wait for a single-byte read.
-         * Defaults to 2 seconds.
-         * @return @c true if the connection is closed (or was never
-         * established); @c false if it appears open.
-         *
-         * @details
-         * Issues a one-byte asynchronous read:
-         * - data received: the byte is buffered and the call returns @c false;
-         * - read timeout (@c operation_aborted from the internal timer): the
-         *   connection is treated as open (@c false);
-         * - EOF, reset, or any other error: the connection is treated as
-         *   closed (@c true).
-         *
-         * The buffered byte is preserved for a subsequent read_response().
-         */
-        awaitable<bool> is_connection_closed(std::chrono::milliseconds timeout = std::chrono::seconds(2));
-
-        /**
          * @brief Reads and parses a single HTTP response.
          *
          * @param[in] timeout Read timeout. Defaults to 10 seconds.

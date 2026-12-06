@@ -8,8 +8,6 @@
 
 #include "../../include/brazier/net/TlsClient.hpp"
 
-#include <utility>
-
 using namespace brazier;
 
 TlsClient::TlsClient(net::any_io_executor ex, std::string host, unsigned short port) : ex_(std::move(ex)), host_(std::move(host)), port_(port) {
@@ -33,6 +31,9 @@ awaitable<void> TlsClient::connect()
 {
     stream_ = std::make_unique<ssl::stream<beast::tcp_stream>>(ex_, ctx_);
 
+    if (!SSL_set_tlsext_host_name(stream_->native_handle(), host_.c_str()))
+        throw std::runtime_error("Failed to set TLS host name");
+
     tcp::resolver resolver(ex_);
 
     auto results = co_await resolver.async_resolve(host_, std::to_string(port_), net::use_awaitable);
@@ -51,31 +52,6 @@ awaitable<void> TlsClient::send_raw(std::string data) {
     co_await net::async_write(*stream_, net::buffer(data), net::use_awaitable);
 
     co_return;
-}
-
-awaitable<bool> TlsClient::is_connection_closed(std::chrono::milliseconds timeout) {
-    if (!stream_)
-        co_return true;
-
-    beast::get_lowest_layer(*stream_).expires_after(timeout);
-
-    char c = 0;
-    beast::error_code ec;
-
-    co_await stream_->async_read_some(net::buffer(&c, 1), net::redirect_error(net::use_awaitable, ec));
-
-    if (!ec) {
-        auto dst = buffer_.prepare(1);
-        net::buffer_copy(dst, net::buffer(&c, 1));
-        buffer_.commit(1);
-
-        co_return false;
-    }
-
-    if (ec == beast::error::timeout)
-        co_return false;
-
-    co_return true;
 }
 
 awaitable<http::response<http::string_body>>

@@ -47,39 +47,6 @@ awaitable<void> TcpClient::send_raw(std::string data) {
     co_return;
 }
 
-awaitable<bool> TcpClient::is_connection_closed(std::chrono::milliseconds timeout) {
-    if (!socket_.is_open())
-        co_return true;
-
-    net::steady_timer timer(ex_);
-    timer.expires_after(timeout);
-    timer.async_wait([this](const boost::system::error_code& e) {
-        if (!e) {
-            boost::system::error_code ignored;
-            socket_.cancel(ignored);
-        }
-        });
-
-    char c = 0;
-    boost::system::error_code ec;
-    co_await socket_.async_read_some(net::buffer(&c, 1), net::redirect_error(net::use_awaitable, ec));
-
-    timer.cancel();
-
-    if (!ec) {
-        auto dst = buffer_.prepare(1);
-        net::buffer_copy(dst, net::buffer(&c, 1));
-        buffer_.commit(1);
-
-        co_return false;
-    }
-
-    if (ec == net::error::operation_aborted)
-        co_return false;
-
-    co_return true;
-}
-
 awaitable<http::response<http::string_body>>
 TcpClient::read_response(std::chrono::milliseconds timeout) {
     if (!socket_.is_open())

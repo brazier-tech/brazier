@@ -96,16 +96,6 @@ TEST_F(TcpClientTest, ReadResponse) {
     EXPECT_EQ(response.result_int(), 404);
 }
 
-TEST_F(TcpClientTest, IsConnectionClosed) {
-    EXPECT_FALSE(run([this]() -> brazier::awaitable<bool> {
-        auto client = make_client();
-           
-        co_await client.connect();
-
-        co_return co_await client.is_connection_closed();
-        }));
-}
-
 TEST_F(TcpClientTest, ReadResponseWithTimeout) {
     auto response = run([this]() -> brazier::awaitable<brazier::http::response<brazier::http::string_body>> {
             auto client = make_client();
