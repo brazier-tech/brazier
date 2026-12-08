@@ -20,17 +20,30 @@
  */
 
 #include "../include/brazier/HttpsServer.hpp"
+    
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port)
+    : HttpServer(host, port, false) {
+}
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port) : HttpServer(host, port), port_(port), host_(host) {}
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, const TlsConfig& tls)
+    : HttpServer(host, port, false),
+    tls_(tls),
+    tls_config_from_user_(true) {
+}
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, const TlsConfig& tls) : HttpServer(host, port), port_(port), host_(host), tls_(tls), tls_config_from_user_(true) {}
+brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes)
+    : HttpServer(host, port, std::move(routes), false) {
+}
 
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes) : HttpServer(host, port), port_(port), host_(host), router_(std::move(routes)) {}
-
-brazier::HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes, const TlsConfig& tls) : HttpServer(host, port), port_(port), host_(host), router_(std::move(routes)), tls_(tls), tls_config_from_user_(true) {}
-
-void brazier::HttpsServer::setRouter(Router router) {
-    router_ = std::move(router);
+brazier::HttpsServer::HttpsServer(
+    const std::string& host,
+    unsigned short port,
+    Router routes,
+    const TlsConfig& tls
+)
+    : HttpServer(host, port, std::move(routes), false),
+    tls_(tls),
+    tls_config_from_user_(true) {
 }
 
 void brazier::HttpsServer::setTlsConfig(const TlsConfig& tls) {
@@ -56,7 +69,10 @@ bool brazier::HttpsServer::initialize() {
         }
 
         std::string def = ConfigManager::getGlobal().getNested<std::string>(
-            "filesystem.default", "local");
+            "filesystem.default",
+            "local"
+        );
+
         if (StorageManager::getInstance().hasDriver(def)) {
             StorageManager::getInstance().setDefaultDriver(def);
         }
@@ -89,18 +105,23 @@ bool brazier::HttpsServer::initialize() {
                 acc->set_option(tcp::acceptor::reuse_address(true));
 
                 const auto native = static_cast<platform::NativeSocket>(
-                    acc->native_handle());
+                    acc->native_handle()
+                    );
 
                 if (!platform::set_reuse_port(native)
                     && platform::has_reuse_port()) {
-                    Logger::log("SO_REUSEPORT setsockopt failed on worker " +
-                        std::to_string(i), "WARNING");
+                    Logger::log(
+                        "SO_REUSEPORT setsockopt failed on worker " + std::to_string(i),
+                        "WARNING"
+                    );
                 }
 
                 if (!platform::set_defer_accept(native, 1)
                     && platform::has_defer_accept()) {
-                    Logger::log("TCP_DEFER_ACCEPT setsockopt failed on worker " +
-                        std::to_string(i), "WARNING");
+                    Logger::log(
+                        "TCP_DEFER_ACCEPT setsockopt failed on worker " + std::to_string(i),
+                        "WARNING"
+                    );
                 }
 
                 acc->bind(endpoint);
@@ -109,14 +130,16 @@ bool brazier::HttpsServer::initialize() {
             }
 
             work_guards_.push_back(std::make_unique<
-                net::executor_work_guard<net::io_context::executor_type>>(
-                    io->get_executor()));
+                net::executor_work_guard<net::io_context::executor_type>
+            >(io->get_executor()));
 
             io_contexts_.push_back(std::move(io));
         }
 
         initializeConnections();
-        Logger::log("HTTPS server initialized on " + host_ + ":" +
+
+        Logger::log(
+            "HTTPS server initialized on " + host_ + ":" +
             std::to_string(port_) + " [TLS, io_contexts=" +
             std::to_string(io_count) + ", acceptors=" +
             std::to_string(acceptors_.size()) + ", dispatch=" +
@@ -125,12 +148,14 @@ bool brazier::HttpsServer::initialize() {
             (platform::has_reuse_port() ? "yes" : "no") +
             ", TCP_DEFER_ACCEPT=" +
             (platform::has_defer_accept() ? "yes" : "no") +
-            "]", "SUCCESS");
+            "]",
+            "SUCCESS"
+        );
+
         return true;
     }
     catch (const std::exception& e) {
-        Logger::log("HTTPS initialization failed: " + std::string(e.what()),
-            "ERROR");
+        Logger::log("HTTPS initialization failed: " + std::string(e.what()), "ERROR");
         return false;
     }
 }
@@ -141,26 +166,33 @@ void brazier::HttpsServer::run() {
         const bool split_accept = !platform::has_reuse_port();
 
         if (split_accept) {
-            net::co_spawn(*io_contexts_[0],
+            net::co_spawn(
+                *io_contexts_[0],
                 accept_and_dispatch(*acceptors_[0], 0),
-                net::detached);
+                net::detached
+            );
         }
         else {
             for (int i = 0; i < io_count; ++i) {
-                net::co_spawn(*io_contexts_[i],
+                net::co_spawn(
+                    *io_contexts_[i],
                     accept_loop(*acceptors_[i]),
-                    net::detached);
+                    net::detached
+                );
             }
         }
 
-        Logger::log("Starting " + std::to_string(io_count) +
+        Logger::log(
+            "Starting " + std::to_string(io_count) +
             " io_context(s) over " + std::to_string(io_count) +
             " thread(s), dispatch=" +
             (split_accept ? "round-robin" : "SO_REUSEPORT"),
-            "INFO");
+            "INFO"
+        );
 
         for (auto& io : io_contexts_) {
             auto* io_ptr = io.get();
+
             threads_.emplace_back([io_ptr] {
                 brazier::Engine::init(*io_ptr);
                 io_ptr->run();
@@ -171,22 +203,28 @@ void brazier::HttpsServer::run() {
 
         stats_thread_ = std::thread([this] {
             std::unique_lock<std::mutex> lock(stats_mutex_);
+
             while (!shutdown_flag_.load(std::memory_order_acquire)) {
                 const bool woke = stats_cv_.wait_for(
                     lock,
                     std::chrono::seconds(10),
                     [this] {
                         return shutdown_flag_.load(std::memory_order_acquire);
-                    });
+                    }
+                );
 
                 if (woke) break;
 
                 lock.unlock();
-                Logger::log("HTTPS STATS - Active connections: " +
+
+                Logger::log(
+                    "HTTPS STATS - Active connections: " +
                     std::to_string(connection_count_.load()) +
                     ", Total requests: " +
                     std::to_string(total_requests_.load()),
-                    "INFO");
+                    "INFO"
+                );
+
                 lock.lock();
             }
             });
@@ -221,31 +259,37 @@ void brazier::HttpsServer::stop() {
         acc->close(ignore);
     }
 
-    for (auto& wg : work_guards_) wg->reset();
+    for (auto& wg : work_guards_) {
+        wg->reset();
+    }
 
     {
         std::unique_lock<std::mutex> lock(shutdown_mutex_);
+
         const bool drained = shutdown_cv_.wait_for(
             lock,
             std::chrono::seconds(10),
             [this] {
                 return connection_count_.load(std::memory_order_acquire) == 0;
-            });
+            }
+        );
 
         if (!drained) {
-            Logger::log("Graceful shutdown timeout: " +
+            Logger::log(
+                "Graceful shutdown timeout: " +
                 std::to_string(connection_count_.load()) +
-                " connections still active, forcing stop", "WARNING");
+                " connections still active, forcing stop",
+                "WARNING"
+            );
         }
     }
 
-    for (auto& io : io_contexts_) io->stop();
+    for (auto& io : io_contexts_) {
+        io->stop();
+    }
 
     Logger::log("HTTPS server stop() signaled", "INFO");
 }
-
-unsigned short brazier::HttpsServer::getPort() const { return port_; }
-const std::string& brazier::HttpsServer::getHost() const { return host_; }
 
 void brazier::HttpsServer::release_connection() {
     if (connection_count_.fetch_sub(1, std::memory_order_acq_rel) == 1) {

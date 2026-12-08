@@ -1,3 +1,4 @@
+
 /*
  * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
  * SPDX-License-Identifier: LGPL-3.0-or-later
@@ -20,9 +21,8 @@
 
 #pragma once
 
-#include <boost/beast/core.hpp>
-#include <boost/beast/http.hpp>
-#include <boost/beast/version.hpp>
+#include "HttpServer.hpp"
+
 #include <boost/beast/ssl.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ssl.hpp>
@@ -74,19 +74,29 @@ using namespace std::chrono_literals;
 
 namespace brazier {
 
-    /** @brief Asynchronous HTTPS server with configurable TLS and HTTP routing. */
+    /**
+     * @brief Asynchronous HTTPS server with configurable TLS and HTTP routing.
+     *
+     * HttpsServer extends HttpServer with TLS support. Common server state,
+     * routing, and lifecycle interface are inherited from HttpServer.
+     */
     class HttpsServer : public HttpServer {
     public:
         /** @brief TLS settings used to configure the HTTPS listener. */
         struct TlsConfig {
             /** @brief Path to the PEM certificate chain file. */
             std::string cert_file;
+
             /** @brief Path to the PEM private key file. */
             std::string key_file;
+
             /** @brief Path to the CA file used to verify client certificates. */
             std::string ca_file;
+
+            /** @brief In-memory PEM certificate chain; used instead of cert_file when set with key_pem. */
             /** @brief In-memory PEM certificate chain; used instead of cert_file when set with key_pem. */
             std::string cert_pem;
+
             /** @brief In-memory PEM private key paired with cert_pem. */
             std::string key_pem;
 
@@ -95,6 +105,7 @@ namespace brazier {
 
             /** @brief Whether a client certificate is required during the TLS handshake. */
             bool require_client_cert = false;
+
             /** @brief Whether a presented client certificate must be verified. */
             bool verify_client_cert = false;
 
@@ -108,38 +119,42 @@ namespace brazier {
 
         /** @brief Maximum accepted request body size, in bytes. */
         int max_body_size_ = 1024 * 1024;
+
         /** @brief Maximum accepted request header size, in bytes. */
         int max_header_size_ = 8 * 1024;
+
         /** @brief Maximum number of simultaneous client connections. */
         int max_connections_ = 10000;
 
         /** @brief Worker I/O contexts used to process connections. */
         std::vector<std::unique_ptr<net::io_context>> io_contexts_;
+
         /** @brief TCP acceptors bound to the configured endpoint. */
-        std::vector<std::unique_ptr<tcp::acceptor>>   acceptors_;
+        std::vector<std::unique_ptr<tcp::acceptor>> acceptors_;
+
         /** @brief Work guards that keep worker contexts alive until shutdown. */
         std::vector<std::unique_ptr<
-            net::executor_work_guard<net::io_context::executor_type>>> work_guards_;
+            net::executor_work_guard<net::io_context::executor_type>
+            >> work_guards_;
 
         /** @brief TLS context currently used for new handshakes. */
         std::shared_ptr<ssl::context> ssl_ctx_;
+
         /** @brief Protects access to the active TLS context during reload. */
-        std::shared_mutex             ssl_ctx_mutex_;
+        std::shared_mutex ssl_ctx_mutex_;
 
-        /** @brief Thread running the periodic server statistics loop. */
-        std::thread       stats_thread_;
-        /** @brief Indicates that the server should stop its statistics loop. */
-        std::atomic<bool> shutdown_flag_{ false };
+        /** @brief Protects coordination with the HTTPS statistics thread. */
+        std::mutex stats_mutex_;
 
-        /** @brief Protects coordination with the statistics thread. */
-        std::mutex              stats_mutex_;
-        /** @brief Wakes the statistics thread when shutdown is requested. */
+        /** @brief Wakes the HTTPS statistics thread when needed. */
         std::condition_variable stats_cv_;
 
         /** @brief Indicates that the server is shutting down and should stop accepting connections. */
-        std::atomic<bool>       shutting_down_{ false };
+        std::atomic<bool> shutting_down_{ false };
+
         /** @brief Protects waiting for active connections to drain. */
-        std::mutex              shutdown_mutex_;
+        std::mutex shutdown_mutex_;
+
         /** @brief Notifies shutdown when active connections have drained. */
         std::condition_variable shutdown_cv_;
 
@@ -160,10 +175,12 @@ namespace brazier {
 
         /** @brief TLS session-ticket encryption keys used by the OpenSSL context. */
         TicketKeyStore ticket_store_;
+
         /** @brief TLS configuration currently selected for the server. */
-        TlsConfig      tls_;
+        TlsConfig tls_;
+
         /** @brief Whether TLS settings were explicitly supplied by the caller. */
-        bool           tls_config_from_user_ = false;
+        bool tls_config_from_user_ = false;
 
         struct ConnectionGuard {
             /** @brief Server whose active connection is guarded. */
@@ -173,10 +190,14 @@ namespace brazier {
              * @brief Creates a guard for an accepted server connection.
              * @param s Server whose connection count is released on destruction.
              */
-            explicit ConnectionGuard(HttpsServer& s) noexcept : srv(s) {}
+            explicit ConnectionGuard(HttpsServer& s) noexcept
+                : srv(s) {
+            }
 
             /** @brief Releases the guarded connection from its server. */
-            ~ConnectionGuard() { srv.release_connection(); }
+            ~ConnectionGuard() {
+                srv.release_connection();
+            }
 
             /** @brief Copy construction is disabled to keep connection accounting unique. */
             ConnectionGuard(const ConnectionGuard&) = delete;
@@ -187,10 +208,12 @@ namespace brazier {
 
         /** @brief Server header value included in HTTP responses. */
         std::string server_name_ = "brazier";
+
         /** @brief Strict-Transport-Security header value when HSTS is enabled. */
         std::string hsts_header_ = "max-age=31536000";
+
         /** @brief Whether Strict-Transport-Security is added to responses. */
-        bool        hsts_enabled_ = true;
+        bool hsts_enabled_ = true;
 
         /** @brief Preformatted static response headers. */
         std::string static_headers_;
@@ -226,7 +249,7 @@ namespace brazier {
          * @param routes Router containing the routes used by this server.
          * @param tls TLS configuration used by the server.
          */
-        HttpsServer(const std::string& host, unsigned short port, Router routes, const TlsConfig& tls);
+        HttpsServer(const std::string& host, unsigned short port, Router routes, const TlsConfig& tls); 
 
         /**
          * @brief Replaces this server's router with the supplied router.
@@ -234,8 +257,9 @@ namespace brazier {
          *
          * Call this before request handling begins. Replacing the router is not
          * synchronized with concurrent request dispatch.
-         */
+         
         void setRouter(Router router);
+        */
 
         /**
          * @brief Replaces the TLS configuration used by this server.
@@ -262,14 +286,14 @@ namespace brazier {
          * @brief Loads configuration, prepares TLS, and binds the HTTPS listener.
          * @return True if initialization succeeds; false if an exception prevents initialization.
          */
-        bool initialize();
+        bool initialize() override;
 
         /**
          * @brief Starts the server worker threads and runs until shutdown.
          *
          * This call blocks while the worker threads process connections.
          */
-        void run();
+        void run() override;
 
         /**
          * @brief Signals graceful shutdown and waits for active connections to drain.
@@ -277,7 +301,7 @@ namespace brazier {
          * The drain wait is bounded; remaining I/O contexts are stopped after
          * the timeout expires.
          */
-        void stop();
+        void stop() override;
 
         /** @brief Returns the local TCP port configured for this server. */
         unsigned short     getPort() const;
@@ -286,13 +310,19 @@ namespace brazier {
         const std::string& getHost() const;
 
         /** @brief Returns the maximum number of simultaneous connections. */
-        int getMaxConnections() const { return max_connections_; }
+        int getMaxConnections() const {
+            return max_connections_;
+        }
 
         /** @brief Returns the maximum accepted HTTP request body size, in bytes. */
-        int getMaxBodySize()    const { return max_body_size_; }
+        int getMaxBodySize() const {
+            return max_body_size_;
+        }
 
         /** @brief Returns the maximum accepted HTTP request header size, in bytes. */
-        int getMaxHeaderSize()  const { return max_header_size_; }
+        int getMaxHeaderSize() const {
+            return max_header_size_;
+        }
 
     private:
         /** @brief Initializes database-backed queue and cache connections. */
@@ -328,9 +358,11 @@ namespace brazier {
          * @param cert_pem PEM-encoded leaf certificate followed by any chain certificates.
          * @param key_pem PEM-encoded private key matching the leaf certificate.
          */
-        void load_cert_from_memory(ssl::context& ctx,
+        void load_cert_from_memory(
+            ssl::context& ctx,
             const std::string& cert_pem,
-            const std::string& key_pem);
+            const std::string& key_pem
+        );
 
         /** @brief Returns a shared pointer to the current TLS context under a shared lock. */
         std::shared_ptr<ssl::context> get_ssl_ctx();
@@ -374,7 +406,10 @@ namespace brazier {
          * @param worker_begin First worker-context index in the dispatch range.
          * @return Awaitable that completes when accepting is stopped.
          */
-        net::awaitable<void> accept_and_dispatch(tcp::acceptor& acceptor, int worker_begin);
+        net::awaitable<void> accept_and_dispatch(
+            tcp::acceptor& acceptor,
+            int worker_begin
+        );
     };
 
 }

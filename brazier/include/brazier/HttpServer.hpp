@@ -1,3 +1,4 @@
+
 /*
  * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
  * SPDX-License-Identifier: LGPL-3.0-or-later
@@ -31,10 +32,14 @@
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/config.hpp>
+
 #include <thread>
 #include <vector>
 #include <memory>
 #include <atomic>
+#include <cstdint>
+#include <string>
+
 #include "vendor/Handlers/ENV.hpp"
 #include "Database/Queue.hpp"
 #include "Database/Cache.hpp"
@@ -56,44 +61,55 @@ namespace brazier {
     private:
         net::io_context io_;
         tcp::acceptor acceptor_;
+
+        std::unique_ptr<
+            net::executor_work_guard<net::io_context::executor_type>
+        > work_guard_;
+
+        net::awaitable<void> handle_connection(tcp::socket socket);
+        net::awaitable<void> accept_loop();
+
+    protected:
         std::uint16_t port_;
         std::string host_;
         Router router_;
         std::vector<std::thread> threads_;
-        std::unique_ptr<net::executor_work_guard<net::io_context::executor_type>> work_guard_;
-
         std::atomic<int> connection_count_{ 0 };
         std::atomic<int> total_requests_{ 0 };
 
         std::thread stats_thread_;
         std::atomic<bool> shutdown_flag_{ false };
+     
+        void initializeConnections();
+
+        HttpServer(const std::string& host, std::uint16_t port, bool create_http_listener);
+        HttpServer(const std::string& host, std::uint16_t port, Router routes, bool create_http_listener);
 
     public:
-        HttpServer(const std::string& host, std::uint16_t port);
+        HttpServer(
+            const std::string& host,
+            std::uint16_t port
+        );
 
-        /**
-         * @brief Creates an HTTP server with the specified routes.
-         * @param host Address on which the server listens.
-         * @param port Port on which the server listens.
-         * @param routes Router containing the routes used by this server.
-         */
-        HttpServer(const std::string& host, std::uint16_t port, Router routes);
+        HttpServer(
+            const std::string& host,
+            std::uint16_t port,
+            Router routes
+        );
+
+        virtual ~HttpServer() = default;
 
         /** @brief Replaces this server's router with the supplied routes. */
         void setRouter(Router router);
 
-        bool initialize();
 
-        void run();
-        void stop();
+        virtual bool initialize();
+        virtual void run();
+        virtual void stop();
 
         std::uint16_t getPort() const;
         const std::string& getHost() const;
-
-    private:
-        void initializeConnections();
-
-        net::awaitable<void> handle_connection(tcp::socket socket);
-        net::awaitable<void> accept_loop();
     };
+
+    using Server = HttpServer;
 }

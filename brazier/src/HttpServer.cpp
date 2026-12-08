@@ -1,5 +1,6 @@
+
 /**
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safyannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
  * This source code is licensed under the LGPL license found in the
@@ -8,19 +9,47 @@
 
 #include "../include/brazier/HttpServer.hpp"
 
-brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port) : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)) , port_(port), host_(host) {
-    acceptor_.set_option(tcp::acceptor::reuse_address(true));
-    work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
+#include <utility>
+
+brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port)
+    : HttpServer(host, port, true) {
+}
+
+brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes)
+    : HttpServer(host, port, std::move(routes), true) {
+}
+
+brazier::HttpServer::HttpServer(
+    const std::string& host,
+    std::uint16_t port,
+    bool create_http_listener
+)
+    : acceptor_(io_),
+    port_(port),
+    host_(host) {
+    if (create_http_listener) {
+        tcp::endpoint endpoint(net::ip::make_address(host), port);
+
+        acceptor_.open(endpoint.protocol());
+        acceptor_.set_option(tcp::acceptor::reuse_address(true));
+        acceptor_.bind(endpoint);
+        acceptor_.listen();
+
+        work_guard_ = std::make_unique<
+            net::executor_work_guard<net::io_context::executor_type>
+        >(io_.get_executor());
+    }
+}
+
+brazier::HttpServer::HttpServer(const std::string& host,std::uint16_t port,Router routes,bool create_http_listener)
+    : HttpServer(host, port, create_http_listener) {router_ = std::move(routes);
 }
 
 void brazier::HttpServer::setRouter(Router router) {
     router_ = std::move(router);
 }
 
-brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes) : acceptor_(io_, tcp::endpoint(net::ip::make_address(host), port)), port_(port), host_(host), router_(std::move(routes)) {
-    acceptor_.set_option(tcp::acceptor::reuse_address(true));
-    work_guard_ = std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io_.get_executor());
-}
+
 
 bool brazier::HttpServer::initialize() {
     try {
@@ -75,6 +104,7 @@ void brazier::HttpServer::run() {
             while (!shutdown_flag_.load(std::memory_order_acquire)) {
                 std::this_thread::sleep_for(10s);
                 if (shutdown_flag_.load(std::memory_order_acquire)) break;
+
                 Logger::log("STATS - Active connections: " + std::to_string(connection_count_.load()) +
                     ", Total requests: " + std::to_string(total_requests_.load()), "INFO");
             }
@@ -104,8 +134,13 @@ void brazier::HttpServer::stop() {
     Logger::log("Server stopped", "INFO");
 }
 
-std::uint16_t brazier::HttpServer::getPort() const { return port_; }
-const std::string& brazier::HttpServer::getHost() const { return host_; }
+std::uint16_t brazier::HttpServer::getPort() const {
+    return port_;
+}
+
+const std::string& brazier::HttpServer::getHost() const {
+    return host_;
+}
 
 void brazier::HttpServer::initializeConnections() {
     try {
@@ -123,9 +158,7 @@ void brazier::HttpServer::initializeConnections() {
     catch (const std::exception& e) {
         Logger::log("Connection to NOSQL database failed: " + std::string(e.what()), "ERROR");
     }
-
 }
-
 
 net::awaitable<void> brazier::HttpServer::handle_connection(tcp::socket socket) {
     connection_count_++;
