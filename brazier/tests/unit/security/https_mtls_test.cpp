@@ -183,7 +183,7 @@ protected:
 
     void SetUp() override {
         if (!server_) {
-            GTEST_SKIP() << "mTLS test server not started (certs missing in certs/)";
+            GTEST_FAIL() << "mTLS test server not started (certs missing in certs/)";
         }
     }
 };

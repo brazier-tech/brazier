@@ -24,6 +24,8 @@
 #include <vector>
 #include <memory>
 #include <atomic>
+#include <mutex>
+#include <condition_variable>
 
 #include "vendor/Handlers/ENV.hpp"
 #include "Database/Queue.hpp"
@@ -71,7 +73,30 @@ namespace brazier {
      */
     class Server {
     private:
-        /** @brief io_context instances owned by this server (one per worker). */
+        /** @brief Mutex guarding the stats thread condition variable. */
+        std::mutex stats_mutex_;
+
+        /** @brief Condition variable to wake up the stats thread during shutdown. */
+        std::condition_variable stats_cv_;
+
+        /** @brief Mutex guarding the shutdown condition variable. */
+        std::mutex shutdown_mutex_;
+
+        /** @brief Condition variable signaled when a connection closes. */
+        std::condition_variable shutdown_cv_;
+
+        /** @brief Number of currently active client connections. */
+        std::atomic<std::uint64_t> connection_count_{ 0 };
+
+        /** @brief Number of successfully parsed requests since start. */
+        std::atomic<std::uint64_t> total_requests_{ 0 };
+
+        /**
+         * @brief io_context instances owned by this server (one per worker).
+         *
+         * @warning Declared after synchronization primitives to ensure that
+         * coroutines destroyed with the contexts can safely access them.
+         */
         std::vector<std::unique_ptr<net::io_context>> io_contexts_;
 
         /**
@@ -81,12 +106,13 @@ namespace brazier {
          * acceptor per io_context (SO_REUSEPORT mode), depending on the
          * platform capabilities detected during initialize().
          */
-        std::vector<std::unique_ptr<tcp::acceptor>>   acceptors_;
+        std::vector<std::unique_ptr<tcp::acceptor>> acceptors_;
 
         /**
          * @brief Work guards keeping each io_context alive while run() awaits shutdown.
          *
-         * They are reset by stop() so that io_context::run() returns once all pending handlers have drained.
+         * They are reset by stop() so that io_context::run() returns once
+         * all pending handlers have drained.
          */
         std::vector<std::unique_ptr<net::executor_work_guard<net::io_context::executor_type>>> work_guards_;
 
@@ -101,12 +127,6 @@ namespace brazier {
 
         /** @brief Worker threads executing io_context::run() for each io_context. */
         std::vector<std::thread> threads_;
-
-        /** @brief Number of currently active client connections. */
-        std::atomic<int> connection_count_{ 0 };
-
-        /** @brief Number of successfully parsed requests since start. */
-        std::atomic<int> total_requests_{ 0 };
 
         /** @brief Thread periodically logging statistics. */
         std::thread stats_thread_;
@@ -123,10 +143,91 @@ namespace brazier {
         std::atomic<bool> shutting_down_{ false };
 
         /** @brief Maximum number of simultaneous client connections. */
-        int max_connections_ = 10000;
+        std::uint64_t max_connections_ = 10000;
 
         /** @brief Idle timeout applied to keep-alive connections. */
         std::chrono::seconds keep_alive_timeout_{ 60 };
+
+        /**
+        * @brief RAII guard managing the lifetime of a connection slot.
+        *
+        * This guard is responsible for atomically decrementing the active
+        * connection counter when a connection handler terminates.
+        *
+        * It guarantees that the connection limit (`max_connections_`) is reliably
+        * maintained even if the handler exits abnormally due to exceptions,
+        * socket errors, or forced cancellation (e.g., during `io_context::stop()`).
+        *
+        * The guard is non-copyable and non-movable to prevent accidental
+        * double-decrement of the connection counter.
+        *
+        * @note The caller is responsible for atomically incrementing and reserving the slot
+        * *before* creating the guard. This is done in `accept_loop` / `accept_and_dispatch`.
+        */
+        class ConnectionSlotGuard {
+        public:
+            /**
+             * @brief Constructs a guard and binds it to the connection counter and shutdown notifier.
+             * @param counter Reference to the atomic counter tracking active connections.
+             * @param mutex Reference to the shutdown mutex.
+             * @param cv Reference to the shutdown condition variable.
+             */
+            explicit ConnectionSlotGuard(std::atomic<std::uint64_t>& counter, std::mutex& mutex, std::condition_variable& cv) noexcept: counter_(counter), mutex_(mutex), cv_(cv) {}
+
+            /**
+             * @brief Destroys the guard, atomically decrementing the connection counter
+             * and notifying the shutdown condition variable.
+             */
+            ~ConnectionSlotGuard() {
+                counter_.fetch_sub(1, std::memory_order_acq_rel);
+                std::lock_guard<std::mutex> lock(mutex_);
+                cv_.notify_all();
+            }
+
+            /**
+             * @brief Copy constructor is deleted.
+             *
+             * Copying the guard would lead to multiple guards referencing the same
+             * connection slot, resulting in a double-decrement of the counter
+             * when both guards are destroyed.
+             */
+            ConnectionSlotGuard(const ConnectionSlotGuard&) = delete;
+
+            /**
+             * @brief Copy assignment operator is deleted.
+             *
+             * Disabled for the same reason as the copy constructor: to prevent
+             * multiple guards from owning (and decrementing) the same slot.
+             */
+            ConnectionSlotGuard& operator=(const ConnectionSlotGuard&) = delete;
+
+            /**
+             * @brief Move constructor is deleted.
+             *
+             * While moving would theoretically be safe (transferring ownership),
+             * it is explicitly disabled here to keep the guard strictly scoped
+             * to the lexical block where it was created, avoiding unnecessary
+             * complexity in ownership semantics.
+             */
+            ConnectionSlotGuard(ConnectionSlotGuard&&) = delete;
+
+            /**
+             * @brief Move assignment operator is deleted.
+             *
+             * Disabled for the same reasons as the move constructor.
+             */
+            ConnectionSlotGuard& operator=(ConnectionSlotGuard&&) = delete;
+
+        private:
+            /** @brief Reference to the server's active connection counter. */
+            std::atomic<std::uint64_t>& counter_;
+
+            /** @brief Reference to the mutex guarding the shutdown condition variable. */
+            std::mutex& mutex_;
+
+            /** @brief Reference to the condition variable signaled when a connection closes. */
+            std::condition_variable& cv_;
+        };
 
     public:
         /**
