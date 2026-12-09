@@ -28,12 +28,14 @@ bool brazier::Server::initialize() {
                 continue;
 
             auto driver = std::make_shared<brazier::FileDriver>();
+
             driver->setRootPath(cfg.value("root", "./"));
             driver->initAsync();
             StorageManager::getInstance().registerDriver(name, driver);
         }
 
         std::string def = ConfigManager::getGlobal().getNested<std::string>("filesystem.default", "local");
+
         if (StorageManager::getInstance().hasDriver(def)) {
             StorageManager::getInstance().setDefaultDriver(def);
         }
@@ -42,52 +44,76 @@ bool brazier::Server::initialize() {
         max_connections_ = ConfigManager::getGlobal().get("protocol.max_connections", 10000);
 
         const tcp::endpoint endpoint(net::ip::make_address(host_), port_);
-        const int n = platform::get_thread_count();
-        const bool split_accept = !platform::has_reuse_port();
-        const int io_count = n;
+        const int io_count = platform::get_thread_count();
 
         io_contexts_.reserve(io_count);
         work_guards_.reserve(io_count);
-        acceptors_.reserve(split_accept ? 1 : io_count);
 
         for (int i = 0; i < io_count; ++i) {
             auto io = std::make_unique<net::io_context>();
-            const bool needs_acceptor = !split_accept || (i == 0);
-
-            if (needs_acceptor) {
-                auto acc = std::make_unique<tcp::acceptor>(*io);
-                acc->open(endpoint.protocol());
-                acc->set_option(tcp::acceptor::reuse_address(true));
-
-                const auto native = static_cast<platform::NativeSocket>(acc->native_handle());
-
-                if (!split_accept && !platform::set_reuse_port(native))
-                    Logger::log("SO_REUSEPORT setsockopt failed on worker " + std::to_string(i), "WARNING");
-
-                if (!platform::set_defer_accept(native, 1) && platform::has_defer_accept())
-                    Logger::log("TCP_DEFER_ACCEPT setsockopt failed on worker " + std::to_string(i), "WARNING");
-
-                acc->bind(endpoint);
-                acc->listen(boost::asio::socket_base::max_listen_connections);
-                acceptors_.push_back(std::move(acc));
-            }
 
             work_guards_.push_back(std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io->get_executor()));
-
             io_contexts_.push_back(std::move(io));
         }
+
+        auto open_acceptor = [&](net::io_context& io) {
+            auto acc = std::make_unique<tcp::acceptor>(io);
+
+            acc->open(endpoint.protocol());
+            acc->set_option(tcp::acceptor::reuse_address(true));
+
+            return acc;
+        };
+
+        std::vector<std::unique_ptr<tcp::acceptor>> listeners;
+
+        if (platform::has_reuse_port()) {
+            listeners.reserve(io_count);
+            
+            for (const auto& io : io_contexts_) {
+                auto acc = open_acceptor(*io);
+                
+                if (!platform::set_reuse_port(static_cast<platform::NativeSocket>(acc->native_handle()))) {
+                    Logger::log("SO_REUSEPORT failed on worker " + std::to_string(listeners.size()) + ", falling back to round-robin", "WARNING");
+                    
+                    listeners.clear();
+
+                    break;
+                }
+                listeners.push_back(std::move(acc));
+            }
+        }
+        if (listeners.empty())
+            listeners.push_back(open_acceptor(*io_contexts_.front()));
+
+        auto bind_endpoint = endpoint;
+
+        for (const auto& acc : listeners) {
+            const auto native = static_cast<platform::NativeSocket>(acc->native_handle());
+
+            if (platform::has_defer_accept() && !platform::set_defer_accept(native, 1))
+                Logger::log("TCP_DEFER_ACCEPT setsockopt failed", "WARNING");
+
+            acc->bind(bind_endpoint);
+
+            if (bind_endpoint.port() == 0)
+                bind_endpoint.port(acc->local_endpoint().port());
+
+            acc->listen(boost::asio::socket_base::max_listen_connections);
+        }
+        acceptors_ = std::move(listeners);
 
         initializeConnections();
 
         Logger::log("HTTP Server initialized on " + host_ + ":" + std::to_string(port_) +
-            " [io_contexts=" + std::to_string(io_count) +
-            ", acceptors=" + std::to_string(acceptors_.size()) +
-            ", dispatch=" + (split_accept ? "round-robin" : "SO_REUSEPORT") + "]", "SUCCESS");
+                    " [io_contexts=" + std::to_string(io_count) + ", acceptors=" + std::to_string(acceptors_.size()) +
+                    ", dispatch=" + (acceptors_.size() == 1 ? "round-robin" : "SO_REUSEPORT") + "]", "SUCCESS");
 
         return true;
     }
     catch (const std::exception& e) {
         Logger::log("Initialization failed: " + std::string(e.what()), "ERROR");
+
         return false;
     }
 }
@@ -95,13 +121,14 @@ bool brazier::Server::initialize() {
 void brazier::Server::run() {
     try {
         const int io_count = static_cast<int>(io_contexts_.size());
-        const bool split_accept = !platform::has_reuse_port();
+        const bool split_accept = acceptors_.size() == 1;
 
         pending_accept_operations_ = 2 * acceptors_.size();
 
         for (std::size_t i = 0; i < acceptors_.size(); ++i) {
             auto& acceptor = *acceptors_[i];
             auto loop = split_accept ? accept_and_dispatch(acceptor, 0) : accept_loop(acceptor);
+
             net::co_spawn(*io_contexts_[i], std::move(loop), [this](std::exception_ptr error) {
                 if (error)
                     Logger::log("HTTP accept loop terminated with an exception", "ERROR");
@@ -112,13 +139,20 @@ void brazier::Server::run() {
 
         for (auto& io : io_contexts_) {
             threads_.emplace_back([io_ptr = io.get()] {
-                try {
-                    Engine::init(*io_ptr);
-                    io_ptr->run();
-                } catch (const std::exception& e) {
-                    Logger::log(std::string("HTTP worker exiting: ") + e.what(), "ERROR");
-                } catch (...) {
-                    Logger::log("HTTP worker exiting: unknown exception", "ERROR");
+                Engine::init(*io_ptr);
+
+                for (;;) {
+                    try {
+                        io_ptr->run();
+
+                        return;
+                    } 
+                    catch (const std::exception& e) {
+                        Logger::log("HTTP handler exception: " + std::string(e.what()), "ERROR");
+                    } 
+                    catch (...) {
+                        Logger::log("Unknown HTTP handler exception", "ERROR");
+                    }
                 }
             });
         }
@@ -170,12 +204,14 @@ void brazier::Server::run() {
     }
     catch (const std::exception& e) {
         Logger::log("Server run failed: " + std::string(e.what()), "ERROR");
+
         throw;
     }
 }
 
 void brazier::Server::accept_operation_finished() {
     std::lock_guard<std::mutex> lock(shutdown_mutex_);
+
     if (--pending_accept_operations_ == 0)
         shutdown_cv_.notify_all();
 }
@@ -243,9 +279,11 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
 
             if (ec == http::error::end_of_stream)
                 break;
+
             if (ec) {
                 if (ec == net::error::operation_aborted)
                     break;
+
                 throw boost::system::system_error(ec);
             }
 
@@ -297,14 +335,17 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
 
 net::awaitable<void> brazier::Server::accept_loop(tcp::acceptor& acceptor) {
     for (;;) {
-        if (shutting_down_.load(std::memory_order_acquire)) co_return;
+        if (shutting_down_.load(std::memory_order_acquire)) 
+            co_return;
 
         beast::error_code ec;
         tcp::socket socket(acceptor.get_executor());
         co_await acceptor.async_accept(socket, net::redirect_error(net::use_awaitable, ec));
 
         if (ec) {
-            if (ec == net::error::operation_aborted || shutting_down_.load(std::memory_order_acquire)) co_return;
+            if (ec == net::error::operation_aborted || shutting_down_.load(std::memory_order_acquire)) 
+                co_return;
+
             Logger::log("Accept error: " + ec.message(), "ERROR");
 
             continue;
@@ -318,13 +359,16 @@ net::awaitable<void> brazier::Server::accept_loop(tcp::acceptor& acceptor) {
 
         do {
             if (cur >= max_connections_) 
-                break;           
+                break;
+
             reserved = connection_count_.compare_exchange_weak(cur, cur + 1, std::memory_order_acq_rel, std::memory_order_relaxed);
+
         } while (!reserved);
 
         if (!reserved) {
             boost::system::error_code ignore;
             socket.close(ignore);
+
             continue;
         }
 
@@ -374,7 +418,9 @@ net::awaitable<void> brazier::Server::accept_and_dispatch(tcp::acceptor& accepto
         bool reserved = false;
 
         do {
-            if (cur >= max_connections_) break;
+            if (cur >= max_connections_) 
+                break;
+
             reserved = connection_count_.compare_exchange_weak(cur, cur + 1, std::memory_order_acq_rel, std::memory_order_relaxed);
         } while (!reserved);
 

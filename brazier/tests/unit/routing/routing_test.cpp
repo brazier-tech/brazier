@@ -51,6 +51,15 @@ public:
         res.body() = req.body();
         co_return;
     }
+
+    boost::asio::awaitable<void> worker_recovery(const Request& req, Response& res, const Params& params) {
+        auto executor = co_await net::this_coro::executor;
+        net::post(executor, [] { throw 42; });
+        co_await net::post(executor, net::use_awaitable);
+        res.result(http::status::ok);
+        res.body() = "worker resumed";
+        co_return;
+    }
 };
 
 class RouterIsolationController : public brazier::Controller {
@@ -78,9 +87,10 @@ brazier::Router BuildHttpRoutingTestRouter() {
     brazier::Router router;
     auto test_controller = std::make_shared<TestController>();
 
-    router << R(GET, "/test", test_controller, show)
-           << R(GET, "/test/json", test_controller, json_response)
-           << R(POST, "/test/echo", test_controller, echo_post);
+    router  << R(GET, "/test", test_controller, show)
+            << R(GET, "/test/json", test_controller, json_response)
+            << R(POST, "/test/echo", test_controller, echo_post)
+            << R(GET, "/test/worker-recovery", test_controller, worker_recovery);
 
     return router;
 }
@@ -228,6 +238,17 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
     EXPECT_EQ(server_a_other_route.result_int(), 404);
     EXPECT_EQ(server_b_route.result_int(), 200);
     EXPECT_EQ(server_b_other_route.result_int(), 404);
+}
+
+TEST_F(RoutingTest, WorkerResumesAfterHandlerExceptions) {
+    brazier::HttpClient client;
+    client.set_timeout(std::chrono::seconds(5));
+    const auto url = "http://" + host_global + ":" + std::to_string(port_global) + "/test/worker-recovery";
+    auto response = RunAsync([&]() -> net::awaitable<Response> {
+        co_return co_await client.get(url);
+    });
+    EXPECT_EQ(response.result(), http::status::ok);
+    EXPECT_EQ(response.body(), "worker resumed");
 }
 
 TEST_F(RoutingTest, AddRouteAndGet) {

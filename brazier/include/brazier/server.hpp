@@ -290,8 +290,8 @@ namespace brazier {
          * The calling thread logs statistics until stop() signals shutdown,
          * waits for active connections up to the deadline, then joins all workers.
          *
-         * Exceptions thrown by worker threads are captured and logged; 
-         * the corresponding thread exits.
+         * If an Asio handler throws, its worker logs the exception and resumes
+         * processing queued handlers on the same io_context.
          *
          * @note run() must be invoked at most once and from a single thread.
          * To stop the server, call stop() from another thread; 

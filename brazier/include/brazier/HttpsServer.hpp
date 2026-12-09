@@ -120,7 +120,7 @@ namespace brazier {
         /** @brief Wakes the statistics thread when shutdown is requested. */
         std::condition_variable stats_cv_;
 
-        /** @brief One-way shutdown signal shared by the accept loops and statistics thread. */
+        /** @brief Indicates that the server is shutting down and should stop accepting connections. */
         std::atomic<bool>       shutting_down_{ false };
         /** @brief Protects waiting for active connections to drain. */
         std::mutex              shutdown_mutex_;
