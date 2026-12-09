@@ -29,18 +29,20 @@ void TlsClient::set_client_cert(const std::string& cert_file, const std::string&
 
 awaitable<void> TlsClient::connect()
 {
-    stream_ = std::make_unique<ssl::stream<beast::tcp_stream>>(ex_, ctx_);
+    auto stream = std::make_unique<ssl::stream<beast::tcp_stream>>(ex_, ctx_);
 
-    if (!SSL_set_tlsext_host_name(stream_->native_handle(), host_.c_str()))
+    if (!SSL_set_tlsext_host_name(stream->native_handle(), host_.c_str()))
         throw std::runtime_error("Failed to set TLS host name");
 
     tcp::resolver resolver(ex_);
 
     auto results = co_await resolver.async_resolve(host_, std::to_string(port_), net::use_awaitable);
 
-    co_await beast::get_lowest_layer(*stream_).async_connect(results, net::use_awaitable);
+    co_await beast::get_lowest_layer(*stream).async_connect(results, net::use_awaitable);
 
-    co_await stream_->async_handshake(ssl::stream_base::client, net::use_awaitable);
+    co_await stream->async_handshake(ssl::stream_base::client, net::use_awaitable);
+
+	stream_ = std::move(stream);
 }
 
 awaitable<void> TlsClient::send_raw(std::string data) {

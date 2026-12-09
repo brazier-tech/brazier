@@ -34,129 +34,64 @@ namespace brazier {
     using awaitable = net::awaitable<T>;
 
     /**
-     * @class TcpClient
-     * @brief Coroutine-based asynchronous TCP client.
-     *
-     * @details
-     * TcpClient performs non-blocking TCP communication on a supplied
-     * executor and provides coroutine-friendly APIs for connecting,
-     * sending raw requests and reading HTTP responses.
-     *
-     * Errors are reported via exceptions propagated through awaiting
-     * coroutines.
-     *
-     * @warning Operations on a single instance must not overlap.
-     *
-     * @note The caller is responsible for keeping the executor running
-     * and the client object alive for the duration of pending operations.
+     * @brief Coroutine-based TCP client for raw writes and HTTP response reads.
+     * @warning Operations on one instance must not overlap.
+     * @note Keep the executor running and the client alive while operations are pending.
      */
     class TcpClient {
-        /**
-         * @brief Timeout applied to connect().
-         *
-         * @details Stored separately because it is configurable per instance
-         * through the constructor.
-         */
+        /** @brief Timeout for resolution and connection in connect(). */
         std::chrono::microseconds timeout_;
 
     public:
         /**
-         * @brief Constructs a client bound to @p host : @p port.
-         *
-         * @param[in] ex Executor on which all asynchronous operations run. Must
-         * remain alive and driven for the lifetime of the client.
+         * @brief Creates a client for @p host and @p port.
+         * @param[in] ex Executor for asynchronous operations; it must remain running.
          * @param[in] host Target host name or IP address.
          * @param[in] port Target TCP port.
-         * @param[in] timeout Connect timeout. Defaults to 5 seconds.
-         *
-         * @details
-         * Creates the internal socket on @p ex. No connection is attempted
-         * until connect() is awaited.
+         * @param[in] timeout Resolution and connection timeout; defaults to 5 seconds.
          */
         TcpClient(net::any_io_executor ex, std::string host, uint16_t port, std::chrono::microseconds timeout = std::chrono::seconds(5));
 
         /**
-         * @brief Resolves the host and establishes a TCP connection.
-         *
-         * @throws boost::system::system_error If host resolution fails,
-         * connection establishment fails, or the operation times out.
-         *
-         * @details
-         * Asynchronously resolves @c host_ : @c port_ and connects to the
-         * first endpoint. Both stages are bounded by @c timeout_.
-         *
-         * @note On success the coroutine completes normally. On failure an
-         * exception is propagated to the awaiting coroutine.
+         * @brief Resolves the configured host and port, then establishes a TCP connection.
+         * @details Resolution and connection are bounded by @c timeout_.
+         * @throws boost::system::system_error If resolution or connection fails,
+         * or the operation is cancelled when the timeout expires.
          */
         awaitable<void> connect();
 
         /**
-         * @brief Sends raw bytes over the established TCP connection.
-         *
-         * @param[in] data Bytes to send. Passed by value so the buffer
-         * remains valid across suspension points.
-         *
-         * @throws std::runtime_error If the socket is not connected.
-         * @throws boost::system::system_error If the write operation fails.
-         *
-         * @details
-         * The coroutine completes only after the entire buffer has been
-         * successfully transmitted.
+         * @brief Writes raw bytes to the socket.
+         * @param[in] data Bytes to send; owned by the coroutine across suspension.
+         * @throws std::runtime_error If the socket is not open.
+         * @throws boost::system::system_error If the write fails.
          */
         awaitable<void> send_raw(std::string data);
 
         /**
-         * @brief Reads and parses a single HTTP response.
-         *
-         * @param[in] timeout Read timeout. Defaults to 10 seconds.
-         *
-         * @return Parsed HTTP response.
-         *
-         * @throws std::runtime_error If the socket is not connected.
-         * @throws boost::system::system_error If reading fails, the connection
-         * is closed, a timeout occurs, or the received message is malformed.
-         *
-         * @details
-         * Uses the internal @c flat_buffer that persists across calls, so
-         * bytes preserved by is_connection_closed() remain visible to the
-         * HTTP parser.
+         * @brief Reads and parses one HTTP response.
+         * @param[in] timeout Read timeout; defaults to 10 seconds.
+         * @return The parsed HTTP response.
+         * @throws std::runtime_error If the socket is not open.
+         * @throws boost::system::system_error If the read fails or times out.
          */
         awaitable<http::response<http::string_body>>
         read_response(std::chrono::milliseconds timeout = std::chrono::seconds(10));
 
     private:
-        /**
-         * @brief Executor on which all asynchronous operations run.
-         */
+        /** @brief Executor for asynchronous operations. */
         net::any_io_executor ex_;
 
-        /**
-         * @brief Target host name or IP address used by connect().
-         */
+        /** @brief Host name or IP address to resolve. */
         std::string host_;
 
-        /**
-         * @brief Target TCP port used by connect().
-         */
+        /** @brief TCP port to resolve. */
         uint16_t port_;
 
-        /**
-         * @brief Underlying TCP socket.
-         *
-         * @details
-         * The socket object is constructed together with the client, but the
-         * actual TCP connection is established only after connect() completes
-         * successfully.
-         */
+        /** @brief Underlying TCP socket. */
         tcp::socket socket_;
 
-        /**
-         * @brief Buffer that persists across asynchronous reads.
-         *
-         * @details Required for @c http::async_read, which may suspend with
-         * partially received data, and used by is_connection_closed() to
-         * preserve the probed byte.
-         */
+        /** @brief Buffer retaining unread bytes between HTTP reads. */
         beast::flat_buffer buffer_;
     };
 }

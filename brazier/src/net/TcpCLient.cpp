@@ -26,16 +26,16 @@ awaitable<void> TcpClient::connect() {
         }
         });
 
-    boost::system::error_code ec;
-
-    auto results = co_await resolver.async_resolve(host_, std::to_string(port_), net::use_awaitable);
-
-    if (!ec) {
+    try {
+        auto results = co_await resolver.async_resolve(host_, std::to_string(port_), net::use_awaitable);
         co_await net::async_connect(socket_, results, net::use_awaitable);
+    }
+    catch (...) {
+        timer.cancel();
+        throw;
     }
 
     timer.cancel();
-    co_return;
 }
 
 awaitable<void> TcpClient::send_raw(std::string data) {

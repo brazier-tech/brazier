@@ -36,151 +36,88 @@ namespace brazier {
     using awaitable = net::awaitable<T>;
 
     /**
-     * @class TlsClient
-     * @brief Coroutine-based asynchronous TLS client.
-     *
-     * @details
-     * TlsClient provides non-blocking TLS communication on a supplied
-     * executor and exposes coroutine-friendly APIs for establishing
-     * TLS connections, sending requests and reading HTTP responses.
-     *
-     * Server certificate verification is disabled by default and can be
-     * enabled with set_ca().
-     *
-     * Errors are reported via exceptions propagated through awaiting
-     * coroutines.
-     *
-     * @warning Operations on a single instance must not overlap.
-     *
-     * @note The caller is responsible for keeping both the executor and
-     * the client object alive while asynchronous operations are pending.
+     * @brief Coroutine-based TLS client for raw writes and HTTP response reads.
+     * @details Peer certificates are verified using the default trust paths;
+     * set_ca() loads an additional CA file.
+     * @warning Operations on one instance must not overlap.
+     * @note Keep the executor running and the client alive while operations are pending.
      */
     class TlsClient {
     public:
         /**
-         * @brief Constructs a client bound to @p host : @p port.
-         *
-         * @param[in] ex Executor on which all asynchronous operations run. Must
-         * remain alive and driven for the lifetime of the client.
+         * @brief Creates a client for @p host and @p port.
+         * @param[in] ex Executor for asynchronous operations; it must remain running.
          * @param[in] host Target host name or IP address.
          * @param[in] port Target TCP port.
-         *
-         * @details
-         * Initializes the SSL context as a TLS client and sets
-         * @c ssl::verify_none. No connection is attempted until connect() is
-         * awaited.
+         * @details Uses the default CA paths, verifies the peer certificate and
+         * checks the certificate host name.
+         * @throws boost::system::system_error If the default CA paths cannot be loaded.
          */
         TlsClient(net::any_io_executor ex, std::string host, unsigned short port);
 
         /**
-         * @brief Enables server certificate verification using @p ca_file.
-         *
+         * @brief Loads an additional CA file for peer verification.
          * @param[in] ca_file Path to a PEM CA bundle.
-         *
-         * @details
-         * Loads @p ca_file into the SSL context, switches verification to
-         * @c ssl::verify_peer, and installs host-name verification against the
-         * host passed to the constructor.
-         *
-         * @throws boost::system::system_error If @p ca_file cannot be loaded.
-         *
-         * @note Synchronous; must be called before connect().
+         * @throws boost::system::system_error If the file cannot be loaded.
+         * @note Synchronous; call before connect().
          */
         void set_ca(const std::string& ca_file);
 
         /**
-         * @brief Configures a client certificate and private key.
-         *
-         * @param[in] cert_file Path to a PEM client certificate chain.
+         * @brief Loads the client certificate chain and matching private key.
+         * @param[in] cert_file Path to the PEM certificate chain.
          * @param[in] key_file Path to the matching PEM private key.
-         *
          * @throws boost::system::system_error If either file cannot be loaded.
-         *
-         * @note Synchronous; must be called before connect().
+         * @note Synchronous; call before connect().
          */
         void set_client_cert(const std::string& cert_file, const std::string& key_file);
 
         /**
-         * @brief Resolves the host, establishes a TCP connection and performs
-         * a TLS handshake.
-         *
-         * @details
-         * Creates a new TLS stream, resolves the configured host, connects
-         * to the target endpoint and completes the client-side TLS handshake.
-         *
-         * @throws boost::system::system_error On resolution, connection,
-         * certificate validation or handshake failure.
+         * @brief Resolves the host, connects to an endpoint and performs a TLS handshake.
+         * @throws std::runtime_error If setting the TLS server name fails.
+         * @throws boost::system::system_error If resolution, connection, certificate
+         * verification or the handshake fails.
          */
         awaitable<void> connect();
 
         /**
-         * @brief Sends raw data through the established TLS connection.
-         *
-         * @param[in] data Data to transmit.
-         *
-         * @throws std::runtime_error If no TLS connection exists.
-         * @throws boost::system::system_error If the write operation fails.
+         * @brief Writes raw data through the TLS connection.
+         * @param[in] data Bytes to send; owned by the coroutine across suspension.
+         * @throws std::runtime_error If no TLS stream is initialized.
+         * @throws boost::system::system_error If the write fails.
          */
         awaitable<void> send_raw(std::string data);
 
         /**
-         * @brief Reads and parses a single HTTP response.
-         *
-         * @param[in] timeout Read timeout.
-         *
-         * @return Parsed HTTP response.
-         *
-         * @details
-         * Uses the internal buffer which persists between operations, allowing
-         * bytes preserved by is_connection_closed() to be consumed later by the
-         * HTTP parser.
-         *
-         * @throws std::runtime_error If no TLS connection exists.
-         * @throws boost::system::system_error On timeout, EOF, parse failure
-         * or any transport-layer error.
+         * @brief Reads and parses one HTTP response.
+         * @param[in] timeout Read timeout; defaults to 5 seconds.
+         * @return The parsed HTTP response.
+         * @throws std::runtime_error If no TLS stream is initialized.
+         * @throws boost::system::system_error If the read fails or times out.
          */
         awaitable<http::response<http::string_body>>
         read_response(std::chrono::milliseconds timeout = std::chrono::seconds(5));
 
     private:
-        /**
-         * @brief Executor on which all asynchronous operations run.
-         */
+        /** @brief Executor for asynchronous operations. */
         net::any_io_executor ex_;
 
-        /**
-         * @brief Target host name or IP address used by connect() and host-name
-         * verification in set_ca().
-         */
+        /** @brief Host name or IP address used for resolution and verification. */
         std::string host_;
 
-        /**
-         * @brief Target TCP port used by connect().
-         */
+        /** @brief Target TCP port. */
         unsigned short port_;
 
-        /**
-         * @brief SSL context shared by every stream created by this instance.
-         */
+        /** @brief SSL context used by TLS streams. */
         ssl::context ctx_{ ssl::context::tls_client };
 
-        /**
-         * @brief Active TLS stream. Null until connect() is awaited.
-         */
+        /** @brief Active TLS stream, set after a successful handshake. */
         std::unique_ptr<ssl::stream<beast::tcp_stream>> stream_;
 
-        /**
-         * @brief Buffer that persists across asynchronous reads.
-         *
-         * @details Required for @c http::async_read, which may suspend with
-         * partially received data, and used by is_connection_closed() to
-         * preserve the probed byte.
-         */
+        /** @brief Buffer retaining unread bytes between HTTP reads. */
         beast::flat_buffer buffer_;
 
-        /**
-         * @brief Timeout applied to connect, TLS handshake, and send_raw().
-         */
+        /** @brief Timeout applied to raw writes. */
         std::chrono::milliseconds kSocketTimeoutSec{ std::chrono::seconds(5) };
     };
 
