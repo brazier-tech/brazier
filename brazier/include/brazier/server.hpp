@@ -279,10 +279,9 @@ namespace brazier {
          *
          * On entry, spawns the accept coroutine(s) on the appropriate
          * io_context(s) and starts one worker thread per io_context, each
-         * calling brazier::Engine::init() followed by io_context::run(). Also
-         * starts the statistics thread. The calling thread then joins all
-         * worker threads, so run() returns only after stop() has been called
-         * and all workers have drained their handlers.
+         * calling brazier::Engine::init() followed by io_context::run().
+         * The calling thread logs statistics until stop() signals shutdown,
+         * waits for active connections up to the deadline, then joins all workers.
          *
          * Exceptions thrown by worker threads are captured and logged; 
          * the corresponding thread exits.
@@ -296,8 +295,8 @@ namespace brazier {
         /**
          * @brief Requests a graceful shutdown of the server.
          *
-         * Sets the shutdown flags, closes all acceptors, resets the work
-         * guards, and stops the io_contexts. run() joins the statistics thread.
+         * Closes the acceptors, resets the work guards and signals run().
+         * Returns without waiting for active handlers, including the caller.
          * Idempotent: subsequent calls after the first are no-ops.
          *
          * stop() does not join worker threads created by run(); callers that

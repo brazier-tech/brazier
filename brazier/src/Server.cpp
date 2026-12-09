@@ -113,27 +113,35 @@ void brazier::Server::run() {
             });
         }
 
-        std::thread stats_thread([this] {
+        Logger::log("Starting " + std::to_string(io_count) + " io_context(s) over " + std::to_string(threads_.size()) + " thread(s)", "INFO");
+
+        {
             while (!shutdown_flag_.load(std::memory_order_acquire)) {
                 std::unique_lock<std::mutex> lock(stats_mutex_);
 
-                stats_cv_.wait_for(lock, std::chrono::seconds(10), [this] {
-                    return shutdown_flag_.load(std::memory_order_acquire);
-                });
+                stats_cv_.wait_for(lock, std::chrono::seconds(10), [this] { return shutdown_flag_.load(std::memory_order_acquire); });
 
                 if (shutdown_flag_.load(std::memory_order_acquire))
                     break;
 
                 Logger::log("STATS - Active connections: " + std::to_string(connection_count_.load()) + ", Total requests: " + std::to_string(total_requests_.load()), "INFO");
             }
-        });
+        }
 
-        Logger::log("Starting " + std::to_string(io_count) + " io_context(s) over " + std::to_string(threads_.size()) + " thread(s)", "INFO");
+        {
+            std::unique_lock<std::mutex> lock(shutdown_mutex_);
+            const bool drained = shutdown_cv_.wait_for(lock, std::chrono::seconds(10), [this] { return connection_count_.load(std::memory_order_acquire) == 0; });
+            if (!drained)
+                Logger::log("Graceful shutdown timeout: " + std::to_string(connection_count_.load()) + " connections still active, forcing stop", "WARNING");
+        }
+        for (auto& io : io_contexts_)
+            io->stop();
 
         for (auto& t : threads_)
             if (t.joinable()) 
                 t.join();
-        stats_thread.join();
+
+        Logger::log("HTTP Server stopped", "INFO");
     }
     catch (const std::exception& e) {
         Logger::log("Server run failed: " + std::string(e.what()), "ERROR");
@@ -149,12 +157,6 @@ void brazier::Server::stop() {
     }
 
     Logger::log("HTTP Server stopping (graceful)...", "INFO");
-    shutdown_flag_.store(true, std::memory_order_release);
-
-    {
-        std::unique_lock<std::mutex> lock(stats_mutex_);
-        stats_cv_.notify_all();
-    }
 
     for (auto& acc : acceptors_) {
         boost::system::error_code ignore;
@@ -166,16 +168,10 @@ void brazier::Server::stop() {
     }
 
     {
-        std::unique_lock<std::mutex> lock(shutdown_mutex_);
-        const bool drained = shutdown_cv_.wait_for(lock, std::chrono::seconds(10), [this] { return connection_count_.load(std::memory_order_acquire) == 0; });
-
-        if (!drained)
-            Logger::log("Graceful shutdown timeout: " + std::to_string(connection_count_.load()) + " connections still active, forcing stop", "WARNING");
+        std::lock_guard<std::mutex> lock(stats_mutex_);
+        shutdown_flag_.store(true, std::memory_order_release);
     }
-    for (auto& io : io_contexts_)
-        io->stop();
-
-    Logger::log("HTTP Server stopped", "INFO");
+    stats_cv_.notify_one();
 }
 
 std::uint16_t brazier::Server::getPort() const { return port_; }
@@ -240,6 +236,11 @@ net::awaitable<void> brazier::Server::handle_connection(tcp::socket socket) {
             res.set(http::field::server, "brazier");
 
             co_await router_.handle_request(req, res);
+            if (shutting_down_.load(std::memory_order_acquire)) {
+                keep_alive = false;
+                res.keep_alive(false);
+                res.set(http::field::connection, "close");
+            }
 
             if (res.body().empty() && res.count(http::field::content_length) == 0) {
                 res.content_length(0);
