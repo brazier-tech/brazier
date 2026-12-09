@@ -1,4 +1,3 @@
-
 /**
  * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safyannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
@@ -11,14 +10,40 @@
 
 #include <utility>
 
+ /**
+  * @brief Constructs an HTTP server and creates its HTTP listener.
+  * @param host Local address on which the server listens.
+  * @param port Local TCP port on which the server listens.
+  *
+  * Delegates to the protected constructor with HTTP listener creation enabled.
+  */
 brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port)
     : HttpServer(host, port, true) {
 }
 
+/**
+ * @brief Constructs an HTTP server with the supplied routes.
+ * @param host Local address on which the server listens.
+ * @param port Local TCP port on which the server listens.
+ * @param routes Router containing the routes used by this server.
+ *
+ * Moves the supplied router into the base server and creates the HTTP listener.
+ */
 brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes)
     : HttpServer(host, port, std::move(routes), true) {
 }
 
+/**
+ * @brief Constructs the base server with optional HTTP listener creation.
+ * @param host Local address associated with the server.
+ * @param port Local TCP port associated with the server.
+ * @param create_http_listener If true, opens, binds, and listens on the HTTP endpoint.
+ *
+ * The acceptor is associated with the server I/O context in either case. When
+ * create_http_listener is false, no plaintext HTTP endpoint is opened or bound;
+ * this mode is used by derived servers that provide their own listener.
+ * A work guard is created when the HTTP listener is enabled.
+ */
 brazier::HttpServer::HttpServer(
     const std::string& host,
     std::uint16_t port,
@@ -41,16 +66,42 @@ brazier::HttpServer::HttpServer(
     }
 }
 
-brazier::HttpServer::HttpServer(const std::string& host,std::uint16_t port,Router routes,bool create_http_listener)
-    : HttpServer(host, port, create_http_listener) {router_ = std::move(routes);
+/**
+ * @brief Constructs the base server with routes and optional HTTP listener creation.
+ * @param host Local address associated with the server.
+ * @param port Local TCP port associated with the server.
+ * @param routes Router containing the routes used by this server.
+ * @param create_http_listener If true, opens, binds, and listens on the HTTP endpoint.
+ *
+ * Delegates listener and endpoint initialization to the other protected
+ * constructor, then moves the supplied routes into the base server.
+ */
+brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes, bool create_http_listener)
+    : HttpServer(host, port, create_http_listener) {
+    router_ = std::move(routes);
 }
 
+/**
+ * @brief Replaces the router used to dispatch incoming HTTP requests.
+ * @param router Router whose routes will be used by this server.
+ *
+ * Moves the supplied router into the server. Call this before request handling
+ * begins; changing routes is not synchronized with concurrent request dispatch.
+ */
 void brazier::HttpServer::setRouter(Router router) {
     router_ = std::move(router);
 }
 
 
-
+/**
+ * @brief Initializes the HTTP server and its shared dependencies.
+ * @return True when initialization completes successfully; false if an exception occurs.
+ *
+ * Initializes the logger and signal handlers, registers configured filesystem
+ * drivers, selects the default storage driver, initializes queue and cache
+ * connections, and logs the endpoint. Connection failures handled inside
+ * initializeConnections() are logged there and do not by themselves abort initialization.
+ */
 bool brazier::HttpServer::initialize() {
     try {
         Logger::init("debug.log");
@@ -83,6 +134,14 @@ bool brazier::HttpServer::initialize() {
     }
 }
 
+/**
+ * @brief Starts the HTTP accept loop, worker threads, and statistics reporting.
+ *
+ * Schedules the accept coroutine, creates worker threads that initialize the
+ * engine and run the server I/O context, and starts a statistics thread. The
+ * method blocks while joining the worker threads. Runtime exceptions are logged
+ * and rethrown to the caller.
+ */
 void brazier::HttpServer::run() {
     try {
         net::co_spawn(io_, accept_loop(), net::detached);
@@ -122,6 +181,12 @@ void brazier::HttpServer::run() {
     }
 }
 
+/**
+ * @brief Signals shutdown of the HTTP server.
+ *
+ * Sets the shutdown flag, releases the I/O work guard, stops the I/O context,
+ * joins the statistics thread when it is running, and logs the stop event.
+ */
 void brazier::HttpServer::stop() {
     shutdown_flag_.store(true);
 
@@ -134,14 +199,30 @@ void brazier::HttpServer::stop() {
     Logger::log("Server stopped", "INFO");
 }
 
+/**
+ * @brief Returns the configured local TCP port.
+ * @return Port on which this server is configured to listen.
+ */
 std::uint16_t brazier::HttpServer::getPort() const {
     return port_;
 }
 
+/**
+ * @brief Returns the configured local address.
+ * @return Constant reference to the configured host address.
+ */
 const std::string& brazier::HttpServer::getHost() const {
     return host_;
 }
 
+/**
+ * @brief Initializes connections to the configured queue and cache services.
+ *
+ * Attempts to connect to the queue using the nosql configuration and to the
+ * cache using the redis configuration. Each connection failure is caught and
+ * logged independently so failure of one service does not prevent attempting
+ * the other connection.
+ */
 void brazier::HttpServer::initializeConnections() {
     try {
         Queue::connect(ConfigManager::getGlobal().get("nosql.host", "127.0.0.1"),
@@ -160,6 +241,16 @@ void brazier::HttpServer::initializeConnections() {
     }
 }
 
+/**
+ * @brief Reads requests from an accepted socket and sends routed HTTP responses.
+ * @param socket Accepted TCP socket representing the client connection.
+ * @return Awaitable that completes after the connection is closed.
+ *
+ * Tracks the active connection, applies socket options and an idle timeout,
+ * processes keep-alive requests, dispatches each request through router_, and
+ * writes the corresponding response. Connection errors are logged and the
+ * active connection count is decremented before the coroutine returns.
+ */
 net::awaitable<void> brazier::HttpServer::handle_connection(tcp::socket socket) {
     connection_count_++;
 
@@ -252,6 +343,13 @@ net::awaitable<void> brazier::HttpServer::handle_connection(tcp::socket socket) 
     co_return;
 }
 
+/**
+ * @brief Accepts incoming HTTP connections and starts their handlers.
+ * @return Awaitable that completes when the accept loop exits.
+ *
+ * Repeatedly accepts sockets from the HTTP acceptor and schedules each
+ * connection handler on the server I/O context as a detached coroutine.
+ */
 net::awaitable<void> brazier::HttpServer::accept_loop() {
     for (;;) {
         tcp::socket socket = co_await acceptor_.async_accept(net::use_awaitable);
