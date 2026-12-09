@@ -128,9 +128,6 @@ namespace brazier {
         /** @brief Worker threads executing io_context::run() for each io_context. */
         std::vector<std::thread> threads_;
 
-        /** @brief Thread periodically logging statistics. */
-        std::thread stats_thread_;
-
         /** @brief Signals the stats thread to exit. */
         std::atomic<bool> shutdown_flag_{ false };
 
@@ -300,7 +297,7 @@ namespace brazier {
          * @brief Requests a graceful shutdown of the server.
          *
          * Sets the shutdown flags, closes all acceptors, resets the work
-         * guards, and stops the io_contexts. Joins the statistics thread.
+         * guards, and stops the io_contexts. run() joins the statistics thread.
          * Idempotent: subsequent calls after the first are no-ops.
          *
          * stop() does not join worker threads created by run(); callers that

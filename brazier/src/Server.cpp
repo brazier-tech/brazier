@@ -113,8 +113,7 @@ void brazier::Server::run() {
             });
         }
 
-        shutdown_flag_.store(false, std::memory_order_release);
-        stats_thread_ = std::thread([this] {
+        std::thread stats_thread([this] {
             while (!shutdown_flag_.load(std::memory_order_acquire)) {
                 std::unique_lock<std::mutex> lock(stats_mutex_);
 
@@ -134,6 +133,7 @@ void brazier::Server::run() {
         for (auto& t : threads_)
             if (t.joinable()) 
                 t.join();
+        stats_thread.join();
     }
     catch (const std::exception& e) {
         Logger::log("Server run failed: " + std::string(e.what()), "ERROR");
@@ -174,9 +174,6 @@ void brazier::Server::stop() {
     }
     for (auto& io : io_contexts_)
         io->stop();
-
-    if (stats_thread_.joinable())
-        stats_thread_.join();
 
     Logger::log("HTTP Server stopped", "INFO");
 }

@@ -155,6 +155,13 @@ TEST(RouterIsolationTest, RouteCollectionsAreIndependent) {
     EXPECT_EQ(dispatch(router_b, "/a").first, 404);
 }
 
+TEST_F(RoutingTest, StopBeforeRunIsPreserved) {
+    brazier::Server server("127.0.0.1", 0);
+    ASSERT_TRUE(server.initialize());
+    server.stop();
+    server.run();
+}
+
 TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
     boost::asio::io_context probe_io;
     tcp::acceptor probe(probe_io, tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
