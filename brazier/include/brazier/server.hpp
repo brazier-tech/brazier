@@ -87,6 +87,8 @@ namespace brazier {
 
         /** @brief Outstanding listener closes and accept loops, guarded by shutdown_mutex_ once workers start. */
         std::size_t pending_accept_operations_ = 0;
+
+        /** @brief Records completion of an acceptor close or accept loop and notifies the shutdown waiter when all such operations have finished. */
         void accept_operation_finished();
 
         /** @brief Number of currently active client connections. */

@@ -114,15 +114,13 @@ namespace brazier {
 
         /** @brief Thread running the periodic server statistics loop. */
         std::thread       stats_thread_;
-        /** @brief Indicates that the server should stop its statistics loop. */
-        std::atomic<bool> shutdown_flag_{ false };
 
         /** @brief Protects coordination with the statistics thread. */
         std::mutex              stats_mutex_;
         /** @brief Wakes the statistics thread when shutdown is requested. */
         std::condition_variable stats_cv_;
 
-        /** @brief Indicates that the server is shutting down and should stop accepting connections. */
+        /** @brief One-way shutdown signal shared by the accept loops and statistics thread. */
         std::atomic<bool>       shutting_down_{ false };
         /** @brief Protects waiting for active connections to drain. */
         std::mutex              shutdown_mutex_;

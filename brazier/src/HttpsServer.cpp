@@ -154,16 +154,14 @@ void brazier::HttpsServer::run() {
                 });
         }
 
-        shutdown_flag_.store(false, std::memory_order_release);
-
         stats_thread_ = std::thread([this] {
             std::unique_lock<std::mutex> lock(stats_mutex_);
-            while (!shutdown_flag_.load(std::memory_order_acquire)) {
+            while (!shutting_down_.load(std::memory_order_acquire)) {
                 const bool woke = stats_cv_.wait_for(
                     lock,
                     std::chrono::seconds(10),
                     [this] {
-                        return shutdown_flag_.load(std::memory_order_acquire);
+                        return shutting_down_.load(std::memory_order_acquire);
                     });
 
                 if (woke) break;
@@ -195,13 +193,11 @@ void brazier::HttpsServer::run() {
 void brazier::HttpsServer::stop() {
     Logger::log("HTTPS server stopping (graceful)...", "INFO");
 
-    shutdown_flag_.store(true, std::memory_order_release);
-    shutting_down_.store(true, std::memory_order_release);
-
     {
         std::lock_guard<std::mutex> lock(stats_mutex_);
-        stats_cv_.notify_all();
+        shutting_down_.store(true, std::memory_order_release);
     }
+    stats_cv_.notify_all();
 
     for (auto& acc : acceptors_) {
         boost::system::error_code ignore;
