@@ -19,6 +19,7 @@
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/config.hpp>
+#include <boost/asio/cancel_after.hpp>
 
 #include <thread>
 #include <vector>
