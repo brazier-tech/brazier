@@ -65,7 +65,7 @@ int main() {
         std::string server_host = brazier::ConfigManager::getGlobal().get("server.host", "0.0.0.0");
         int server_port = brazier::ConfigManager::getGlobal().get("server.port", 3502);
 
-        brazier::Server http_server(server_host, server_port, std::move(routes));
+        brazier::HttpServer http_server(server_host, server_port, std::move(routes));
 
         brazier::ConfigManager::initGlobal("config_test.json");
         brazier::ConfigManager::getGlobal().setAutoSave(false);
