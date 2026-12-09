@@ -97,12 +97,17 @@ void brazier::Server::run() {
         const int io_count = static_cast<int>(io_contexts_.size());
         const bool split_accept = !platform::has_reuse_port();
 
-        if (split_accept) {
-            net::co_spawn(*io_contexts_[0], accept_and_dispatch(*acceptors_[0], 0), net::detached);
-        }
-        else {
-            for (int i = 0; i < io_count; ++i)
-                net::co_spawn(*io_contexts_[i], accept_loop(*acceptors_[i]), net::detached);
+        pending_accept_operations_ = 2 * acceptors_.size();
+
+        for (std::size_t i = 0; i < acceptors_.size(); ++i) {
+            auto& acceptor = *acceptors_[i];
+            auto loop = split_accept ? accept_and_dispatch(acceptor, 0) : accept_loop(acceptor);
+            net::co_spawn(*io_contexts_[i], std::move(loop), [this](std::exception_ptr error) {
+                if (error)
+                    Logger::log("HTTP accept loop terminated with an exception", "ERROR");
+
+                accept_operation_finished();
+            });
         }
 
         for (auto& io : io_contexts_) {
@@ -128,12 +133,27 @@ void brazier::Server::run() {
             }
         }
 
+        for (std::size_t i = 0; i < acceptors_.size(); ++i) {
+            net::post(*io_contexts_[i], [this, i] {
+                boost::system::error_code ec;
+                acceptors_[i]->close(ec);
+                accept_operation_finished();
+            });
+        }
+
         {
             std::unique_lock<std::mutex> lock(shutdown_mutex_);
-            const bool drained = shutdown_cv_.wait_for(lock, std::chrono::seconds(10), [this] { return connection_count_.load(std::memory_order_acquire) == 0; });
+            const bool drained = shutdown_cv_.wait_for(lock, std::chrono::seconds(10), [this] {
+                return pending_accept_operations_ == 0 && connection_count_.load(std::memory_order_acquire) == 0;
+            });
+
             if (!drained)
-                Logger::log("Graceful shutdown timeout: " + std::to_string(connection_count_.load()) + " connections still active, forcing stop", "WARNING");
+                Logger::log("Graceful shutdown timeout: " + std::to_string(connection_count_.load()) + " active connections, " + std::to_string(pending_accept_operations_) + " outstanding accept operations", "WARNING");
         }
+
+        for (auto& guard : work_guards_)
+            guard->reset();
+
         for (auto& io : io_contexts_)
             io->stop();
 
@@ -149,6 +169,12 @@ void brazier::Server::run() {
     }
 }
 
+void brazier::Server::accept_operation_finished() {
+    std::lock_guard<std::mutex> lock(shutdown_mutex_);
+    if (--pending_accept_operations_ == 0)
+        shutdown_cv_.notify_all();
+}
+
 void brazier::Server::stop() {
     if (shutting_down_.exchange(true, std::memory_order_acq_rel)) {
         Logger::log("HTTP Server stop() ignored (already stopping/stopped)", "INFO");
@@ -158,19 +184,11 @@ void brazier::Server::stop() {
 
     Logger::log("HTTP Server stopping (graceful)...", "INFO");
 
-    for (auto& acc : acceptors_) {
-        boost::system::error_code ignore;
-        acc->close(ignore);
-    }
-
-    for (auto& wg : work_guards_) {
-        wg->reset();
-    }
-
     {
         std::lock_guard<std::mutex> lock(stats_mutex_);
         shutdown_flag_.store(true, std::memory_order_release);
     }
+
     stats_cv_.notify_one();
 }
 
@@ -287,11 +305,15 @@ net::awaitable<void> brazier::Server::accept_loop(tcp::acceptor& acceptor) {
             continue;
         }
 
+        if (shutting_down_.load(std::memory_order_acquire))
+            co_return;
+
         std::uint64_t cur = connection_count_.load(std::memory_order_relaxed);
         bool reserved = false;
 
         do {
-            if (cur >= max_connections_) break;           
+            if (cur >= max_connections_) 
+                break;           
             reserved = connection_count_.compare_exchange_weak(cur, cur + 1, std::memory_order_acq_rel, std::memory_order_relaxed);
         } while (!reserved);
 
@@ -301,7 +323,14 @@ net::awaitable<void> brazier::Server::accept_loop(tcp::acceptor& acceptor) {
             continue;
         }
 
-        net::co_spawn(acceptor.get_executor(), handle_connection(std::move(socket)), net::detached);
+        try {
+            net::co_spawn(acceptor.get_executor(), handle_connection(std::move(socket)), net::detached);
+        } 
+        catch (...) {
+            connection_count_.fetch_sub(1, std::memory_order_acq_rel);
+
+            throw;
+        }
     }
 }
 
@@ -332,6 +361,9 @@ net::awaitable<void> brazier::Server::accept_and_dispatch(tcp::acceptor& accepto
 
             continue;
         }
+
+        if (shutting_down_.load(std::memory_order_acquire))
+            co_return;
 
         std::uint64_t cur = connection_count_.load(std::memory_order_relaxed);
         bool reserved = false;

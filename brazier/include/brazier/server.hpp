@@ -85,6 +85,10 @@ namespace brazier {
         /** @brief Condition variable signaled when a connection closes. */
         std::condition_variable shutdown_cv_;
 
+        /** @brief Outstanding listener closes and accept loops, guarded by shutdown_mutex_ once workers start. */
+        std::size_t pending_accept_operations_ = 0;
+        void accept_operation_finished();
+
         /** @brief Number of currently active client connections. */
         std::atomic<std::uint64_t> connection_count_{ 0 };
 
@@ -295,7 +299,7 @@ namespace brazier {
         /**
          * @brief Requests a graceful shutdown of the server.
          *
-         * Closes the acceptors, resets the work guards and signals run().
+         * Signals run() to close the acceptors on their owning executors and drain active connections.
          * Returns without waiting for active handlers, including the caller.
          * Idempotent: subsequent calls after the first are no-ops.
          *
