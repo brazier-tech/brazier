@@ -61,7 +61,7 @@ bool brazier::Server::initialize() {
 
                 const auto native = static_cast<platform::NativeSocket>(acc->native_handle());
 
-                if (!platform::set_reuse_port(native) && platform::has_reuse_port())
+                if (!split_accept && !platform::set_reuse_port(native))
                     Logger::log("SO_REUSEPORT setsockopt failed on worker " + std::to_string(i), "WARNING");
 
                 if (!platform::set_defer_accept(native, 1) && platform::has_defer_accept())
@@ -111,10 +111,15 @@ void brazier::Server::run() {
         }
 
         for (auto& io : io_contexts_) {
-            auto* io_ptr = io.get();
-            threads_.emplace_back([io_ptr] {
-                brazier::Engine::init(*io_ptr);
-                io_ptr->run();
+            threads_.emplace_back([io_ptr = io.get()] {
+                try {
+                    Engine::init(*io_ptr);
+                    io_ptr->run();
+                } catch (const std::exception& e) {
+                    Logger::log(std::string("HTTP worker exiting: ") + e.what(), "ERROR");
+                } catch (...) {
+                    Logger::log("HTTP worker exiting: unknown exception", "ERROR");
+                }
             });
         }
 
