@@ -49,7 +49,7 @@ namespace {
 
 }
 
-class TestController : public brazier::Controller {
+class HttpsTestController : public brazier::Controller {
 public:
     using Request = http::request<http::string_body>;
     using Response = http::response<http::string_body>;
@@ -76,15 +76,24 @@ public:
         res.body() = req.body();
         co_return;
     }
+
+    net::awaitable<void> worker_recovery(const Request&, Response& res, const Params&) {
+        auto executor = co_await net::this_coro::executor;
+        net::post(executor, [] { throw std::runtime_error("test handler exception"); });
+        co_await net::post(executor, net::use_awaitable);
+        res.result(http::status::ok);
+        res.body() = "worker resumed";
+    }
 };
 
 brazier::Router BuildHttpsRoutingTestRouter() {
     brazier::Router router;
-    auto test_controller = std::make_shared<TestController>();
+    auto test_controller = std::make_shared<HttpsTestController>();
 
     router << R(GET, "/test", test_controller, show)
            << R(GET, "/test/json", test_controller, json_response)
-           << R(POST, "/test/echo", test_controller, echo_post);
+           << R(POST, "/test/echo", test_controller, echo_post)
+           << R(GET, "/test/worker-recovery", test_controller, worker_recovery);
 
     return router;
 }
@@ -191,6 +200,16 @@ protected:
         return client;
     }
 };
+
+TEST_F(HttpsRoutingTest, WorkerResumesAfterHandlerException) {
+    auto client = MakeClient();
+    auto response = RunAsync([&]() -> net::awaitable<Response> {
+        co_return co_await client.get(BaseUrl() + "/test/worker-recovery");
+    });
+
+    EXPECT_EQ(response.result(), http::status::ok);
+    EXPECT_EQ(response.body(), "worker resumed");
+}
 
 TEST_F(HttpsRoutingTest, AddRouteAndGet) {
     auto client = MakeClient();

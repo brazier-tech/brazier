@@ -16,6 +16,53 @@ void brazier::Server::setRouter(Router router) {
 
 brazier::Server::Server(const std::string& host, std::uint16_t port, Router routes): port_(port), host_(host), router_(std::move(routes)) {}
 
+void brazier::Server::open_listeners() {
+    const tcp::endpoint endpoint(net::ip::make_address(host_), port_);
+    std::size_t count = platform::has_reuse_port() ? io_contexts_.size() : 1;
+
+    for (;;) {
+        try {
+            auto address = endpoint;
+            std::vector<std::unique_ptr<tcp::acceptor>> listeners;
+
+            for (std::size_t i = 0; i < count; ++i) {
+                auto acc = std::make_unique<tcp::acceptor>(*io_contexts_[i]);
+
+                acc->open(address.protocol());
+                acc->set_option(tcp::acceptor::reuse_address(true));
+
+                const auto fd = static_cast<platform::NativeSocket>(acc->native_handle());
+                
+                if (count > 1 && !platform::set_reuse_port(fd))
+                    throw std::runtime_error("SO_REUSEPORT failed on worker " + std::to_string(i));
+                
+                if (platform::has_defer_accept() && !platform::set_defer_accept(fd, 1))
+                    Logger::log("TCP_DEFER_ACCEPT failed", "WARNING");
+                
+                acc->bind(address);
+                acc->listen();
+                
+                if (address.port() == 0)
+                    address = acc->local_endpoint();
+
+                listeners.push_back(std::move(acc));
+            }
+
+            acceptors_ = std::move(listeners);
+
+            return;
+
+        } catch (const std::runtime_error& e) {
+            if (count == 1)
+                throw;
+
+            Logger::log("Falling back to round-robin: " + std::string(e.what()), "WARNING");
+            
+            count = 1;
+        }
+    }
+}
+
 bool brazier::Server::initialize() {
     try {
         Logger::init("debug.log");
@@ -43,7 +90,6 @@ bool brazier::Server::initialize() {
         keep_alive_timeout_ = std::chrono::seconds(ConfigManager::getGlobal().get("protocol.keep_alive_timeout", 60));
         max_connections_ = ConfigManager::getGlobal().get("protocol.max_connections", 10000);
 
-        const tcp::endpoint endpoint(net::ip::make_address(host_), port_);
         const int io_count = platform::get_thread_count();
 
         io_contexts_.reserve(io_count);
@@ -56,52 +102,7 @@ bool brazier::Server::initialize() {
             io_contexts_.push_back(std::move(io));
         }
 
-        auto open_acceptor = [&](net::io_context& io) {
-            auto acc = std::make_unique<tcp::acceptor>(io);
-
-            acc->open(endpoint.protocol());
-            acc->set_option(tcp::acceptor::reuse_address(true));
-
-            return acc;
-        };
-
-        std::vector<std::unique_ptr<tcp::acceptor>> listeners;
-
-        if (platform::has_reuse_port()) {
-            listeners.reserve(io_count);
-            
-            for (const auto& io : io_contexts_) {
-                auto acc = open_acceptor(*io);
-                
-                if (!platform::set_reuse_port(static_cast<platform::NativeSocket>(acc->native_handle()))) {
-                    Logger::log("SO_REUSEPORT failed on worker " + std::to_string(listeners.size()) + ", falling back to round-robin", "WARNING");
-                    
-                    listeners.clear();
-
-                    break;
-                }
-                listeners.push_back(std::move(acc));
-            }
-        }
-        if (listeners.empty())
-            listeners.push_back(open_acceptor(*io_contexts_.front()));
-
-        auto bind_endpoint = endpoint;
-
-        for (const auto& acc : listeners) {
-            const auto native = static_cast<platform::NativeSocket>(acc->native_handle());
-
-            if (platform::has_defer_accept() && !platform::set_defer_accept(native, 1))
-                Logger::log("TCP_DEFER_ACCEPT setsockopt failed", "WARNING");
-
-            acc->bind(bind_endpoint);
-
-            if (bind_endpoint.port() == 0)
-                bind_endpoint.port(acc->local_endpoint().port());
-
-            acc->listen(boost::asio::socket_base::max_listen_connections);
-        }
-        acceptors_ = std::move(listeners);
+        open_listeners();
 
         initializeConnections();
 

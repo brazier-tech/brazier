@@ -327,6 +327,9 @@ namespace brazier {
         const std::string& getHost() const;
 
     private:
+        /** @brief Opens per-worker listeners or falls back to one round-robin listener. */
+        void open_listeners();
+
         /**
          * @brief Establishes connections to the optional Queue and Cache backends.
          *

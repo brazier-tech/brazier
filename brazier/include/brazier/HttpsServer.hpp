@@ -279,6 +279,9 @@ namespace brazier {
         int getMaxHeaderSize()  const { return max_header_size_; }
 
     private:
+        /** @brief Opens per-worker listeners or falls back to one round-robin listener. */
+        void open_listeners();
+
         /** @brief Initializes database-backed queue and cache connections. */
         void initializeConnections();
 
