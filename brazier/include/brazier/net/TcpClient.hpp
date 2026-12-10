@@ -70,13 +70,13 @@ namespace brazier {
 
         /**
          * @brief Reads and parses one HTTP response.
-         * @param[in] timeout Read timeout; defaults to 10 seconds.
+         * @param[in] timeout Read timeout; defaults to 5 seconds.
          * @return The parsed HTTP response.
          * @throws std::runtime_error If the socket is not open.
          * @throws boost::system::system_error If the read fails or times out.
          */
         awaitable<http::response<http::string_body>>
-        read_response(std::chrono::milliseconds timeout = std::chrono::seconds(10));
+        read_response(std::chrono::milliseconds timeout = std::chrono::seconds(5));
 
     private:
         /** @brief Executor for asynchronous operations. */

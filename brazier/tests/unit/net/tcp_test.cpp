@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 #include "../../../include/brazier/net/TcpClient.hpp"
+#include "../../../include/brazier/Http"
 #include "main.h"
 
 #include <boost/asio/co_spawn.hpp>
@@ -17,6 +18,24 @@
 #include <optional>
 #include <string>
 #include <utility>
+
+class TcpTestController : public brazier::Controller {
+public:
+    using Request = http::request<http::string_body>;
+    using Response = http::response<http::string_body>;
+
+	boost::asio::awaitable<void> show(const Request& req, Response& res, const Params& params) override {
+		
+		net::steady_timer timer(co_await net::this_coro::executor);
+		
+        timer.expires_after(std::chrono::seconds(2));
+
+        co_await timer.async_wait(net::use_awaitable);
+
+		co_return;
+	}
+};
+
 
 class TcpClientTest : public ::testing::Test {
 protected:
@@ -43,6 +62,17 @@ protected:
         
         return fut.get();
     }
+
+	static void SetUpTestSuite() {
+        brazier::Router router;
+        auto test_controller = std::make_shared<TcpTestController>();
+
+		if (g_test_server) {
+			router << R(brazier::GET, "/test-timeout", test_controller, show);
+
+			g_test_server->setRouter(std::move(router));
+		}
+	}
 };
 
 TEST_F(TcpClientTest, ConnectToInvalidHost) {
@@ -98,19 +128,18 @@ TEST_F(TcpClientTest, ReadResponse) {
 }
 
 TEST_F(TcpClientTest, ReadResponseWithTimeout) {
-    auto response = run([this]() -> brazier::awaitable<brazier::http::response<brazier::http::string_body>> {
+    EXPECT_THROW(run([this]() -> brazier::awaitable<brazier::http::response<brazier::http::string_body>> {
             auto client = make_client();
 
             co_await client.connect();
 
-            std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
+            std::string request = "GET /test-timeout HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
 
             co_await client.send_raw(std::move(request));
 
-            co_return co_await client.read_response(std::chrono::seconds(5));
-    });
-
-    EXPECT_EQ(response.result_int(), 404);
+            co_return co_await client.read_response(std::chrono::milliseconds(100));
+        }
+    ), std::exception);
 }
 
 TEST_F(TcpClientTest, SendWithoutConnectThrows) {
@@ -121,7 +150,8 @@ TEST_F(TcpClientTest, SendWithoutConnectThrows) {
             std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
 
             co_await client.send_raw(std::move(request));
-        }), std::exception);
+        }
+    ), std::exception);
 }
 
 TEST_F(TcpClientTest, ReadWithoutConnectThrows) {
