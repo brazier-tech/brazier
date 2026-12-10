@@ -79,8 +79,11 @@ public:
 
     net::awaitable<void> worker_recovery(const Request&, Response& res, const Params&) {
         auto executor = co_await net::this_coro::executor;
+
         net::post(executor, [] { throw std::runtime_error("test handler exception"); });
+
         co_await net::post(executor, net::use_awaitable);
+
         res.result(http::status::ok);
         res.body() = "worker resumed";
     }
