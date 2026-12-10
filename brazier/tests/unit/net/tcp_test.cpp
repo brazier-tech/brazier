@@ -44,12 +44,12 @@ protected:
     const int kTestPort = port_global;
     const std::string kTestHost = host_global;
 
-    brazier::TcpClient make_client(const std::string& host, uint16_t port) {
-        return brazier::TcpClient(io_.get_executor(), host, port);
+    brazier::TcpClient make_client(const std::string& host, uint16_t port, brazier::Timeouts timeouts = brazier::Timeouts()) {
+        return brazier::TcpClient(io_.get_executor(), host, port, timeouts);
     }
 
-    brazier::TcpClient make_client() {
-        return make_client(kTestHost, static_cast<uint16_t>(kTestPort));
+    brazier::TcpClient make_client(brazier::Timeouts timeouts = brazier::Timeouts()) {
+        return make_client(kTestHost, static_cast<uint16_t>(kTestPort), timeouts);
     }
 
     template<typename F>
@@ -113,15 +113,17 @@ TEST_F(TcpClientTest, SendRawData) {
 
 TEST_F(TcpClientTest, ReadResponse) {
     auto response = run([this]() -> brazier::awaitable<brazier::http::response<brazier::http::string_body>> {
-            auto client = make_client();
-            
-            co_await client.connect();
+        brazier::Timeouts timeouts = brazier::Timeouts();
+        timeouts.read = std::chrono::milliseconds(100);
+        auto client = make_client();
 
-            std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
-            
-            co_await client.send_raw(std::move(request));
-            
-            co_return co_await client.read_response();
+        co_await client.connect();
+
+        std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
+
+        co_await client.send_raw(std::move(request));
+
+        co_return co_await client.read_response();
     });
 
     EXPECT_EQ(response.result_int(), 404);
@@ -137,7 +139,7 @@ TEST_F(TcpClientTest, ReadResponseWithTimeout) {
 
             co_await client.send_raw(std::move(request));
 
-            co_return co_await client.read_response(std::chrono::milliseconds(100));
+            co_return co_await client.read_response();
         }
     ), std::exception);
 }
