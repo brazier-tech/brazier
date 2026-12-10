@@ -131,7 +131,9 @@ TEST_F(TcpClientTest, ReadResponse) {
 
 TEST_F(TcpClientTest, ReadResponseWithTimeout) {
     EXPECT_THROW(run([this]() -> brazier::awaitable<brazier::http::response<brazier::http::string_body>> {
-            auto client = make_client();
+            const std::chrono::milliseconds timeout = std::chrono::milliseconds(1);
+            brazier::Timeouts timeouts = brazier::Timeouts(timeout, timeout, timeout, timeout);
+            auto client = make_client(timeouts);
 
             co_await client.connect();
 
