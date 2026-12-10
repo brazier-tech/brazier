@@ -52,6 +52,7 @@ public:
         res.result(http::status::ok);
         res.set(http::field::content_type, "text/plain");
         res.body() = "TestController show method called";
+
         co_return;
     }
 };
