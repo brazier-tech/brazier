@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #pragma once
@@ -126,8 +114,6 @@ namespace brazier {
 
         /** @brief Thread running the periodic server statistics loop. */
         std::thread       stats_thread_;
-        /** @brief Indicates that the server should stop its statistics loop. */
-        std::atomic<bool> shutdown_flag_{ false };
 
         /** @brief Protects coordination with the statistics thread. */
         std::mutex              stats_mutex_;
@@ -293,6 +279,9 @@ namespace brazier {
         int getMaxHeaderSize()  const { return max_header_size_; }
 
     private:
+        /** @brief Opens per-worker listeners or falls back to one round-robin listener. */
+        void open_listeners();
+
         /** @brief Initializes database-backed queue and cache connections. */
         void initializeConnections();
 
