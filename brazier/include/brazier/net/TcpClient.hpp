@@ -21,6 +21,8 @@
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
 
+#include "./Timeouts.hpp"
+
 namespace brazier {
 
     namespace beast = boost::beast;
@@ -48,9 +50,9 @@ namespace brazier {
          * @param[in] ex Executor for asynchronous operations; it must remain running.
          * @param[in] host Target host name or IP address.
          * @param[in] port Target TCP port.
-         * @param[in] timeout Resolution and connection timeout; defaults to 5 seconds.
+         * @param[in] timeouts Client timeouts struct; all default to 5 seconds.
          */
-        TcpClient(net::any_io_executor ex, std::string host, uint16_t port, std::chrono::microseconds timeout = std::chrono::seconds(5));
+        TcpClient(net::any_io_executor ex, std::string host, uint16_t port, Timeouts timeouts = {});
 
         /**
          * @brief Resolves the configured host and port, then establishes a TCP connection.
@@ -70,13 +72,12 @@ namespace brazier {
 
         /**
          * @brief Reads and parses one HTTP response.
-         * @param[in] timeout Read timeout; defaults to 10 seconds.
          * @return The parsed HTTP response.
          * @throws std::runtime_error If the socket is not open.
          * @throws boost::system::system_error If the read fails or times out.
          */
         awaitable<http::response<http::string_body>>
-        read_response(std::chrono::milliseconds timeout = std::chrono::seconds(10));
+        read_response();
 
     private:
         /** @brief Executor for asynchronous operations. */
@@ -93,5 +94,19 @@ namespace brazier {
 
         /** @brief Buffer retaining unread bytes between HTTP reads. */
         beast::flat_buffer buffer_;
+
+        /** @brief Client timeouts. */
+        Timeouts timeouts_;
+
+        /** @brief Closes the socket and discards buffered data. */
+        void close() noexcept;
+
+        /** @brief Implementation of connect(), executed on ex_. */
+        awaitable<void> connect_impl();
+
+        awaitable<void> send_raw_impl(std::string data);
+
+        awaitable<http::response<http::string_body>>
+        read_response_impl();
     };
 }
