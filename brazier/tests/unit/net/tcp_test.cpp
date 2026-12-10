@@ -40,6 +40,7 @@ protected:
         auto fut = boost::asio::co_spawn(io_, std::forward<F>(coro_factory), boost::asio::use_future);
 
         io_.run();
+        
         return fut.get();
     }
 };
@@ -49,7 +50,7 @@ TEST_F(TcpClientTest, ConnectToInvalidHost) {
         auto client = make_client("invalid_host", 12345);
 
         co_await client.connect();
-        }), std::runtime_error);
+    }), std::runtime_error);
 }
 
 TEST_F(TcpClientTest, ConnectToInvalidPort) {
@@ -57,7 +58,7 @@ TEST_F(TcpClientTest, ConnectToInvalidPort) {
         auto client = make_client(kTestHost, 0);
 
         co_await client.connect();
-        }), std::runtime_error);
+    }), std::runtime_error);
 }
 
 TEST_F(TcpClientTest, ConnectToValidHostAndPort) {
@@ -65,7 +66,7 @@ TEST_F(TcpClientTest, ConnectToValidHostAndPort) {
         auto client = make_client();
 
         co_await client.connect();
-        }));
+     }));
 }
 
 TEST_F(TcpClientTest, SendRawData) {
@@ -77,7 +78,7 @@ TEST_F(TcpClientTest, SendRawData) {
         std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
 
         co_await client.send_raw(std::move(request));
-        }));
+    }));
 }
 
 TEST_F(TcpClientTest, ReadResponse) {
@@ -91,7 +92,7 @@ TEST_F(TcpClientTest, ReadResponse) {
             co_await client.send_raw(std::move(request));
             
             co_return co_await client.read_response();
-        });
+    });
 
     EXPECT_EQ(response.result_int(), 404);
 }
@@ -107,7 +108,7 @@ TEST_F(TcpClientTest, ReadResponseWithTimeout) {
             co_await client.send_raw(std::move(request));
 
             co_return co_await client.read_response(std::chrono::seconds(5));
-        });
+    });
 
     EXPECT_EQ(response.result_int(), 404);
 }
@@ -120,9 +121,7 @@ TEST_F(TcpClientTest, SendWithoutConnectThrows) {
             std::string request = "GET / HTTP/1.1\r\nHost: " + kTestHost + "\r\n\r\n";
 
             co_await client.send_raw(std::move(request));
-        }),
-        std::exception
-    );
+        }), std::exception);
 }
 
 TEST_F(TcpClientTest, ReadWithoutConnectThrows) {
@@ -131,9 +130,8 @@ TEST_F(TcpClientTest, ReadWithoutConnectThrows) {
             auto client = make_client();
 
             auto response = co_await client.read_response();
-        }),
-        std::exception
-    );
+        }
+    ), std::exception);
 }
 
 TEST_F(TcpClientTest, ResponseContainsValidHttpData) {

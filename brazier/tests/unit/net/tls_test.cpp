@@ -52,9 +52,8 @@ TEST_F(TlsClientTest, ConnectToInvalidHost) {
             auto client = make_client("invalid_host", 12345);
 
             co_await client.connect();
-            }),
-        std::exception
-    );
+            }
+        ), std::exception);
 }
 
 TEST_F(TlsClientTest, ConnectToInvalidPort) {
@@ -97,9 +96,8 @@ TEST_F(TlsClientTest, ConnectWithInvalidCaFails) {
     EXPECT_THROW(
         run<void>([&client]() -> boost::asio::awaitable<void> {
             co_await client.connect();
-            }),
-        std::exception
-    );
+            }
+        ), std::exception);
 }
 
 TEST_F(TlsClientTest, SendRawData) {
@@ -146,9 +144,7 @@ TEST_F(TlsClientTest, SendWithoutConnectThrows) {
                 "Connection: close\r\n\r\n";
 
             co_await client.send_raw(std::move(request));
-            }),
-        std::exception
-    );
+        }), std::exception);
 }
 
 TEST_F(TlsClientTest, ReadWithoutConnectThrows) {
@@ -157,9 +153,8 @@ TEST_F(TlsClientTest, ReadWithoutConnectThrows) {
     EXPECT_THROW(
         run<void>([&client]() -> boost::asio::awaitable<void> {
             co_await client.read_response();
-            }),
-        std::exception
-    );
+            }
+        ), std::exception);
 }
 
 TEST_F(TlsClientTest, MultipleConnectCallsSucceed) {
@@ -177,10 +172,7 @@ TEST_F(TlsClientTest, MultipleConnectCallsSucceed) {
 TEST_F(TlsClientTest, InvalidCaPathThrowsImmediately) {
     auto client = make_client();
 
-    EXPECT_THROW(
-        client.set_ca("not_existing.crt"),
-        std::exception
-    );
+    EXPECT_THROW(client.set_ca("not_existing.crt"), std::exception);
 }
 
 TEST_F(TlsClientTest, InvalidHttpRequest) {
@@ -194,9 +186,8 @@ TEST_F(TlsClientTest, InvalidHttpRequest) {
             co_await client.send_raw("broken");
 
             auto response = co_await client.read_response();
-        }),
-        std::exception
-    );
+        }
+    ), std::exception);
 }
 
 TEST_F(TlsClientTest, ConnectWithWrongHostnameFails) {
@@ -207,7 +198,6 @@ TEST_F(TlsClientTest, ConnectWithWrongHostnameFails) {
             client.set_ca(ca_cert());
 
             co_await client.connect();
-        }),
-        std::exception
-    );
+        }
+    ), std::exception);
 }
