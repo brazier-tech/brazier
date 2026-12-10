@@ -101,6 +101,7 @@ namespace brazier {
 
         if (ec == net::error::timed_out) 
             throw std::runtime_error("Connection timeout");
+
         if (ec) 
             throw boost::system::system_error(ec);
 
@@ -109,11 +110,13 @@ namespace brazier {
 
         if (method == http::verb::post || method == http::verb::put || method == http::verb::delete_) {
             req.set(http::field::content_type, "application/json");
+
             if (!body.empty())
                 req.body() = body.dump();
         }
         else if (method == http::verb::get && !body.empty()) {
             std::string query_string = json_to_query_string(body);
+
             if (!query_string.empty())
                 req.target(url_parts.path + "?" + query_string);
         }
@@ -124,6 +127,7 @@ namespace brazier {
 
         if (ec == net::error::timed_out) 
             throw std::runtime_error("Write timeout");
+
         if (ec) 
             throw boost::system::system_error(ec);
 
@@ -134,6 +138,7 @@ namespace brazier {
 
         if (ec == net::error::timed_out) 
             throw std::runtime_error("Read timeout");
+
         if (ec) 
             throw boost::system::system_error(ec);
 
@@ -154,15 +159,15 @@ namespace brazier {
                 static_cast<int>(::ERR_get_error()),
                 net::error::get_ssl_category()
             };
+
             throw boost::system::system_error(ec);
         }
 
         tcp::resolver resolver(executor);
         auto const results = co_await resolver.async_resolve(url_parts.host, url_parts.port, net::use_awaitable);
 
-        if (results.empty()) {
+        if (results.empty())
             throw std::runtime_error("No DNS records found for " + url_parts.host);
-        }
 
         {
             boost::system::error_code connect_ec;
@@ -170,6 +175,7 @@ namespace brazier {
 
             if (connect_ec == net::error::timed_out)
                 throw std::runtime_error("HTTPS connection timeout");
+
             if (connect_ec)
                 throw std::runtime_error("Connection failed: " + connect_ec.message());
         }
@@ -180,6 +186,7 @@ namespace brazier {
 
             if (hs_ec == net::error::timed_out)
                 throw std::runtime_error("SSL handshake timeout");
+
             if (hs_ec)
                 throw std::runtime_error("SSL handshake failed: " + hs_ec.message());
         }
@@ -189,15 +196,15 @@ namespace brazier {
 
         if (method == http::verb::post || method == http::verb::put || method == http::verb::delete_) {
             req.set(http::field::content_type, "application/json");
-            if (!body.empty()) {
+
+            if (!body.empty())
                 req.body() = body.dump();
-            }
         }
         else if (method == http::verb::get && !body.empty()) {
             std::string query_string = json_to_query_string(body);
-            if (!query_string.empty()) {
+
+            if (!query_string.empty())
                 req.target(url_parts.path + "?" + query_string);
-            }
         }
 
         req.prepare_payload();
@@ -209,8 +216,10 @@ namespace brazier {
 
                 if (write_ec == net::error::timed_out)
                     throw std::runtime_error("HTTPS write timeout");
+
                 if (write_ec) {
                     Logger::log("Client: write failed: " + write_ec.message(), "ERROR");
+
                     throw boost::system::system_error(write_ec);
                 }
             }
@@ -224,6 +233,7 @@ namespace brazier {
 
             if (read_ec == net::error::timed_out)
                 throw std::runtime_error("HTTPS read timeout");
+
             if (read_ec) {
                 const bool is_teardown_error =
                     read_ec == net::error::connection_aborted ||
@@ -243,8 +253,9 @@ namespace brazier {
 
                 if (!is_teardown_error || !response_valid) {
                     Logger::log("HTTPSC: read failed: " + read_ec.message() +
-                        ", status=" + std::to_string(res.result_int()) + ", body=" + std::to_string(res.body().size()) +
-                        ", content_length=[" + std::string(res[http::field::content_length]) + "]", "ERROR");
+                                ", status=" + std::to_string(res.result_int()) + ", body=" + std::to_string(res.body().size()) +
+                                ", content_length=[" + std::string(res[http::field::content_length]) + "]", "ERROR");
+
                     throw boost::system::system_error(read_ec);
                 }
             }
@@ -264,6 +275,7 @@ namespace brazier {
 
         if (!j.is_object()) {
             Logger::log("HttpClient: JSON must be an object for query string conversion", "ERROR");
+
             throw std::runtime_error("JSON must be an object for query string conversion");
         }
 
@@ -294,6 +306,7 @@ namespace brazier {
 
         for (char c : value) {
             unsigned char uc = static_cast<unsigned char>(c);
+
             if (std::isalnum(uc) || c == '-' || c == '_' || c == '.' || c == '~') {
                 escaped << c;
             }
@@ -310,13 +323,16 @@ namespace brazier {
     void HttpClient::set_timeout(const std::chrono::milliseconds& timeout) {
         if (timeout.count() <= 0) {
             Logger::log("HttpClient: Invalid timeout value: " + std::to_string(timeout.count()) + "ms", "ERROR");
+
             throw std::invalid_argument("Timeout must be positive");
         }
+
         timeout_ = timeout;
     }
 
     bool HttpClient::is_success(const Response& res) const {
         bool success = res.result() >= http::status::ok && res.result() < http::status::multiple_choices;
+
         return success;
     }
 
