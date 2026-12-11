@@ -233,11 +233,8 @@ namespace brazier {
             std::condition_variable& cv_;
         };
 
-        std::chrono::seconds keep_alive_timeout_{ 60 };
-
         int max_body_size_ = 1024 * 1024;
         int max_header_size_ = 8 * 1024;
-        int max_connections_ = 10000;
 
     public:
         /**
