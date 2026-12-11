@@ -1,21 +1,9 @@
-/*
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Gleb Safyannikov
+/**
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
- * This file is part of brazier.
- *
- * brazier is free software; you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * brazier is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with brazier; if not, see <https://www.gnu.org/licenses/>.
+ * This source code is licensed under the LGPL license found in the
+ * LICENSE file in the root directory of this source tree.
  */
 
 #include <gtest/gtest.h>
@@ -59,11 +47,9 @@ namespace {
 
     constexpr int kClientTimeoutSec = 10;
 
-    constexpr int kRouteRegistrationDelayMs = 200;
-
 }
 
-class TestController : public brazier::Controller {
+class HttpsTestController : public brazier::Controller {
 public:
     using Request = http::request<http::string_body>;
     using Response = http::response<http::string_body>;
@@ -90,7 +76,30 @@ public:
         res.body() = req.body();
         co_return;
     }
+
+    net::awaitable<void> worker_recovery(const Request&, Response& res, const Params&) {
+        auto executor = co_await net::this_coro::executor;
+
+        net::post(executor, [] { throw std::runtime_error("test handler exception"); });
+
+        co_await net::post(executor, net::use_awaitable);
+
+        res.result(http::status::ok);
+        res.body() = "worker resumed";
+    }
 };
+
+brazier::Router BuildHttpsRoutingTestRouter() {
+    brazier::Router router;
+    auto test_controller = std::make_shared<HttpsTestController>();
+
+    router << R(GET, "/test", test_controller, show)
+           << R(GET, "/test/json", test_controller, json_response)
+           << R(POST, "/test/echo", test_controller, echo_post)
+           << R(GET, "/test/worker-recovery", test_controller, worker_recovery);
+
+    return router;
+}
 
 template <typename AsyncOp>
 auto RunAsync(AsyncOp&& op) {
@@ -175,14 +184,9 @@ bool TryConnectWithTlsVersion(int version) {
 class HttpsRoutingTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
-        auto test_controller = std::make_shared<TestController>();
-
-        R(GET, "/test", test_controller, show);
-        R(GET, "/test/json", test_controller, json_response);
-        R(POST, "/test/echo", test_controller, echo_post);
-
-        std::this_thread::sleep_for(
-            std::chrono::milliseconds(kRouteRegistrationDelayMs));
+        if (g_test_https_server) {
+            g_test_https_server->setRouter(BuildHttpsRoutingTestRouter());
+        }
     }
 
     void SetUp() override {
@@ -199,6 +203,16 @@ protected:
         return client;
     }
 };
+
+TEST_F(HttpsRoutingTest, WorkerResumesAfterHandlerException) {
+    auto client = MakeClient();
+    auto response = RunAsync([&]() -> net::awaitable<Response> {
+        co_return co_await client.get(BaseUrl() + "/test/worker-recovery");
+    });
+
+    EXPECT_EQ(response.result(), http::status::ok);
+    EXPECT_EQ(response.body(), "worker resumed");
+}
 
 TEST_F(HttpsRoutingTest, AddRouteAndGet) {
     auto client = MakeClient();

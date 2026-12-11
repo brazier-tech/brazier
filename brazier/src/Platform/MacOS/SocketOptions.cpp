@@ -14,7 +14,7 @@ namespace brazier::platform {
         return false;   
     }
 
-    bool has_reuse_port() noexcept { return true; }
+    bool has_reuse_port() noexcept { return false; }
     bool has_defer_accept() noexcept { return false; }
 
 }

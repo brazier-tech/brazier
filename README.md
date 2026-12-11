@@ -180,139 +180,109 @@ config.setAutoSave(true);    // Auto-save on changes
 config.setAutoSave(false);   // Manual save only
 config.clear();              // Clear all values
 ```
-## Brazier Logging System
-
-Brazier provides a high-performance logging system with colored output, log rotation, and signal handling.
-Logging is done both to file and console with color coding.
-
-
-### Key Features
-
-- **Colored logging** to console
-- **Automatic log rotation**
-- **Thread safety** using mutexes
-- **High performance** with time caching
-- **Signal handling** for graceful shutdown
-- **File logging** with buffering
-
-| Level     | Color      | Description              |
-|-----------|------------|--------------------------|
-| ERROR     |  Red       | Critical errors          |
-| WARNING   |  Yellow    | Warnings                 |
-| INFO      |  Blue      | Informational messages   |
-| SUCCESS   |  Green     | Successful operations    |
-| HELP      |  Dark blue | Support messages         |
-| CMD       |  Purple    | Commands to use          |
-| DEBUG     |            | Debug information        |
-
-### Usage examples
-
-```cpp
-Logger::log("Database connection established", "SUCCESS");
-
-std::string username = "john_doe";
-Logger::log("User " + username + " logged in", "INFO");
-Logger::log("Debugging username", "DEBUG");
-
-try {
-    
-} catch (const std::exception& e) {
-    Logger::log(std::string("Exception: ") + e.what(), "ERROR");
-}
-```
-
-### Automatic log rotation
-
-All logs are saved and can be found at your_project_path/Storage/Logs
-
-```text
-your_project_path/
-└── Storage/
-    └── Logs/
-        ├── app.log      # Current log file
-        └── app_old.log  # Previous log after rotation
-
-```
-
-The system automatically rotates logs when the line limit is reached:
-
-- Current file: `debug.log`
-- Old file: `debug_old.log`
-- Default limit: 10,000 lines
-
-### Custom log levels
-
-```cpp
-Logger::log("Custom business event", "BUSINESS");
-Logger::log("Performance metric", "METRIC");
-Logger::log("Security audit", "AUDIT");
-```
-
-## Log format
-
-### Console output (with colors):
-
-```text
-2024-01-15 14:30:25 [INFO] Application started
-2024-01-15 14:30:26 [SUCCESS] Database connected
-2024-01-15 14:30:27 [ERROR] Connection timeout
-```
-
-The brazier logging system is ready for use in production environments and provides all necessary functions for effective application monitoring and debugging.
 
 ## Brazier Routing System
 
 Brazier provides a powerful routing system with support for asynchronous handlers, parameterized paths, and CORS.
-The system is built on Boost.Beast and Boost.Asio coroutines.
+The system is built on Boost.Beast and Boost.Asio coroutines. 
+Each HTTP or HTTPS server owns a `Router` instance, so routes are registered with and handled by that instance.
 
 ### 1. Router
 
-Central class for managing routes and handling requests.
+An instance-based class that stores HTTP routes and dispatches requests to matching handlers. 
+Pass the configured `Router` to a `Server` or `HttpsServer`.
 
 ### 2. Route
 
-Represents a single endpoint with parameters and a handler.
+Represents a registered endpoint, including its path pattern and handler.
+Path parameters are made available to the handler.
 
 ### 3. RouterRegisterer
 
 Simplifies route declaration through macros.
+Provides macros for declaring HTTP routes and registering WebSocket connection and event handlers.
+
+### 4. RouteDefinition
+
+Describes an HTTP route by its method, path, and asynchronous handler. 
+The `R(...)` and `CORS(...)` macros create `RouteDefinition` objects, which are registered with a `Router` instance using `router.add(...)` or `router_1 << R(...)`.
+
+### Router Definition Example
+
+```cpp
+RouteDefinition definition = R(GET, "/api/users", userController, getUsers);
+router.add(definition);
+```
 
 ### Route registration
 
+Routes can be registered using the overloaded `operator<<`. The equivalent `router.add(...)` method is also available.
+
 ```cpp
 auto userController = std::make_shared<UserController>();
+brazier::Router router;
     
 // Basic routes
-R(GET, "/api/users", userController, getUsers);
-R(POST, "/api/users", userController, createUser);
+router << R(GET, "/api/users", userController, getUsers)
+       << R(POST, "/api/users", userController, createUser);
     
 // Parameterized routes
-R(GET, "/api/users/:id", userController, getUserById);
-R(PUT, "/api/users/:id", userController, updateUser);
-R(DELETE_, "/api/users/:id", userController, deleteUser);
+router << R(GET, "/api/users/:id", userController, getUserById)
+       << R(PUT, "/api/users/:id", userController, updateUser)
+       << R(DELETE, "/api/users/:id", userController, deleteUser);
     
 // Nested parameters
-R(GET, "/api/users/:userId/posts/:postId", userController, getUserPost);
+router << R(GET, "/api/users/:userId/posts/:postId", userController, getUserPost);
     
 // CORS for API endpoints
-CORS("/api/users", userController);
-CORS("/api/users/:id", userController);
+router << CORS("/api/users", userController)
+       << CORS("/api/users/:id", userController));
+
+// Pass the configured router to the server
+brazier::Server server("0.0.0.0", 3501, router);
 ```
+
+For example, `router.add(R(GET, "/api/users/:id", userController, getUserById));` can be used instead of `router << R(...)`.
+
+### Breaking change: upgrading to instance-based routing
+
+Route registration is now instance-based. Routes are no longer added to a shared static router. 
+Create a `Router` instance, register routes with it, and pass it to the `Server` or `HttpsServer` constructor.
+
+Replace code like this:
+
+```cpp
+R(GET, "/api/users", userController, getUsers); 
+CORS("/api/users", userController);
+brazier::Server server("0.0.0.0", 3501);
+```
+
+with:
+
+```cpp
+brazier::Router router;
+router.add(R(GET, "/api/users", userController, getUsers));
+router.add(CORS("/api/users", userController));
+brazier::Server server("0.0.0.0", 3501, router);
+```
+
+For HTTPS, pass the router to `HttpsServer` as well. 
+If you configure TLS explicitly, use the constructor that accepts both the router and a `TlsConfig`.
 
 ### Route types
 
-#### Static routes
+#### Fixed-path routes
 
 ```cpp
-R(GET, "/api/health", healthController, checkHealth);
-R(GET, "/api/version", infoController, getVersion);
+router << R(GET, "/api/health", healthController, checkHealth)
+       << R(GET, "/api/version", infoController, getVersion);
 ```
 
 #### Parameterized routes
 
 ```cpp
-R(GET, "/api/users/:id", userController, getUserById);
-R(GET, "/api/categories/:categoryId/products/:productId", productController, getProduct);
+router << R(GET, "/api/users/:id", userController, getUserById)
+       << R(GET, "/api/categories/:categoryId/products/:productId", productController, getProduct);
 ```
 
 ### Request handling
