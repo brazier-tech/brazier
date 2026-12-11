@@ -233,6 +233,9 @@ namespace brazier {
             std::condition_variable& cv_;
         };
 
+        int max_body_size_ = 1024 * 1024;
+        int max_header_size_ = 8 * 1024;
+
     public:
         /**
          * @brief Constructs an HTTP server without routes.
@@ -325,6 +328,10 @@ namespace brazier {
          * @return The host string passed to the constructor.
          */
         const std::string& getHost() const;
+
+        int getMaxConnections() const { return max_connections_; }
+        int getMaxBodySize()    const { return max_body_size_; }
+        int getMaxHeaderSize()  const { return max_header_size_; }
 
     private:
         /** @brief Opens per-worker listeners or falls back to one round-robin listener. */

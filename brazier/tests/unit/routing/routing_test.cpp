@@ -19,7 +19,9 @@
 
 #include "../../../include/brazier/Core"
 #include "../../../include/brazier/Http"
+
 #include "main.h"
+#include "tcp_test_client.hpp"
 
 namespace beast = boost::beast;
 namespace http = beast::http;
@@ -67,6 +69,31 @@ public:
 
         co_return;
     }
+
+    boost::asio::awaitable<void> test_delete(const Request& req, Response& res, const Params& params) {
+        res.result(http::status::no_content);
+        co_return;
+    }
+
+    boost::asio::awaitable<void> put_item(const Request& req, Response& res, const Params&) {
+        res.result(http::status::ok);
+        res.set(http::field::content_type, "application/json");
+        res.body() = req.body();
+        co_return;
+    }
+
+    boost::asio::awaitable<void> update_item(const Request& req, Response& res, const Params&) {
+        res.result(http::status::ok);
+        res.set(http::field::content_type, "application/json");
+        res.body() = req.body();
+        co_return;
+    }
+
+    boost::asio::awaitable<void> options_handler(const Request&, Response& res, const Params&) {
+        res.result(http::status::no_content);
+        res.set(http::field::allow, "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+        co_return;
+    }
 };
 
 class RouterIsolationController : public brazier::Controller {
@@ -100,7 +127,11 @@ brazier::Router BuildHttpRoutingTestRouter() {
     router  << R(GET, "/test", test_controller, show)
             << R(GET, "/test/json", test_controller, json_response)
             << R(POST, "/test/echo", test_controller, echo_post)
-            << R(GET, "/test/worker-recovery", test_controller, worker_recovery);
+            << R(GET, "/test/worker-recovery", test_controller, worker_recovery)
+            << R(PUT, "/test/put_item", test_controller, put_item)
+            << R(PATCH, "/test/update_item", test_controller, update_item)
+            << R(DELETE_, "/test/delete", test_controller, test_delete)
+            << R(OPTIONS, "/test/options", test_controller, options_handler);
 
     return router;
 }
@@ -138,8 +169,14 @@ bool IsServerRunning() {
     }
 }
 
+std::string baseUrl() {
+    return "http://" + host_global + ":" + std::to_string(port_global);
+}
+
 class RoutingTest : public ::testing::Test {
 protected:
+    static bool server_available_;
+
     static void SetUpTestSuite() {
         if (g_test_server) {
             g_test_server->setRouter(BuildHttpRoutingTestRouter());
@@ -154,7 +191,6 @@ protected:
         }
     }
 
-    static bool server_available_;
 };
 
 bool RoutingTest::server_available_ = false;
@@ -174,12 +210,12 @@ TEST(RouterIsolationTest, RouteCollectionsAreIndependent) {
         Response response;
 
         auto result = boost::asio::co_spawn(io, router.handle_request(request, response), boost::asio::use_future);
-       
+
         io.run();
         result.get();
 
         return std::make_pair(response.result_int(), response.body());
-    };
+        };
 
     EXPECT_EQ(dispatch(router_a, "/a"), std::make_pair(200, std::string("route A")));
     EXPECT_EQ(dispatch(router_a, "/b").first, 404);
@@ -190,7 +226,7 @@ TEST(RouterIsolationTest, RouteCollectionsAreIndependent) {
 TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
     boost::asio::io_context probe_io;
     tcp::acceptor probe(probe_io, tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
-    
+
     const auto isolated_port = probe.local_endpoint().port();
 
     probe.close();
@@ -212,8 +248,8 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
             if (thread.joinable())
                 thread.join();
         }
-    } 
-    
+    }
+
     guard{ std::make_shared<brazier::Server>("127.0.0.1", isolated_port, std::move(isolated_routes)), {} };
 
     ASSERT_TRUE(guard.server->initialize());
@@ -225,7 +261,7 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
         catch (const std::exception& e) {
             brazier::Logger::log("Isolated HTTP test server error: " + std::string(e.what()), "ERROR");
         }
-    });
+        });
 
     bool ready = false;
     for (int attempt = 0; attempt < 30 && !ready; ++attempt) {
@@ -252,16 +288,16 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
 
     const auto server_a_route = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
         co_return co_await client.get(server_a_url + "/test");
-    });
+        });
     const auto server_a_other_route = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
         co_return co_await client.get(server_a_url + "/isolated");
-    });
+        });
     const auto server_b_route = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
         co_return co_await client.get(server_b_url + "/isolated");
-    });
+        });
     const auto server_b_other_route = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
         co_return co_await client.get(server_b_url + "/test");
-    });
+        });
 
     EXPECT_EQ(server_a_route.result_int(), 200);
     EXPECT_EQ(server_a_other_route.result_int(), 404);
@@ -277,25 +313,72 @@ TEST_F(RoutingTest, WorkerResumesAfterHandlerExceptions) {
 
     auto response = RunAsync([&]() -> net::awaitable<Response> {
         co_return co_await client.get(url);
-    });
+        });
 
     EXPECT_EQ(response.result(), http::status::ok);
     EXPECT_EQ(response.body(), "worker resumed");
 }
 
-TEST_F(RoutingTest, AddRouteAndGet) {
-    std::string host = host_global;
-    std::string port = std::to_string(port_global);
-    std::string base_url = "http://" + host + ":" + port;
+TEST_F(RoutingTest, RouteHead) {
+    // TODO: HEAD is not implemented in Router yet — /test returns 404.
+    //       When HEAD support is added:
+    //         1) register R(HEAD, "/test", test_controller, show);
+    //         2) in Server::handle_connection, clear res.body() for req.method()==head
+    //            before http::async_write (otherwise the server sends a body,
+    //            violating RFC 9110 §9.3.2);
+    //         3) change the expected status below from 404 to 200 and uncomment
+    //            the "after implementation" block.
 
+    net::io_context io;
+    beast::tcp_stream stream(io);
+    tcp::resolver resolver(io);
+
+    auto results = resolver.resolve(host_global, std::to_string(port_global));
+    stream.connect(results);
+
+    http::request<http::empty_body> req{ http::verb::head, "/test", 11 };
+    req.set(http::field::host, host_global);
+    req.set(http::field::connection, "close");
+    http::write(stream, req);
+
+    beast::flat_buffer buffer;
+    http::response_parser<http::string_body> parser;
+    parser.skip(true);   // HEAD: do not read a body even if Content-Length > 0
+
+    boost::system::error_code ec;
+    http::read(stream, buffer, parser, ec);
+
+    ASSERT_FALSE(ec) << "Read failed: " << ec.message();
+    ASSERT_TRUE(parser.is_done()) << "Incomplete HEAD response";
+
+    auto& res = parser.get();
+
+    // Current behavior: HEAD is not registered, so 404.
+    EXPECT_EQ(res.result_int(), 404)
+        << "HEAD is not implemented yet; expected 404 placeholder. "
+        "See TODO at the top of the test when HEAD is implemented.";
+
+    EXPECT_TRUE(res.body().empty())
+        << "HEAD response must not contain a body, got "
+        << res.body().size() << " bytes";
+
+    // --- After HEAD is implemented: uncomment and remove the block above ---
+    // EXPECT_EQ(res.result_int(), 200);
+    // auto cl = res.find(http::field::content_length);
+    // ASSERT_NE(cl, res.end()) << "HEAD response missing Content-Length";
+    // EXPECT_EQ(std::stoul(std::string(cl->value())), 33u)
+    //     << "Content-Length must match GET body size";
+}
+
+TEST_F(RoutingTest, AddRouteAndGet) {
     brazier::HttpClient client;
     client.set_verify_ssl(false);
     client.set_timeout(std::chrono::seconds(10));
 
     try {
         auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
-            co_return co_await client.get(base_url + "/test");
-        });
+            co_return co_await client.get(baseUrl() + "/test");
+            });
 
         EXPECT_EQ(response.result_int(), 200);
         EXPECT_EQ(response.body(), "TestController show method called");
@@ -306,19 +389,169 @@ TEST_F(RoutingTest, AddRouteAndGet) {
     }
 }
 
-TEST_F(RoutingTest, JsonResponse) {
-    std::string host = host_global;
-    std::string port = std::to_string(port_global);
-    std::string base_url = "http://" + host + ":" + port;
+TEST_F(RoutingTest, RoutePost) {
+    brazier::HttpClient client;
+    client.set_verify_ssl(false);
+    client.set_timeout(std::chrono::seconds(5));
 
+    nlohmann::json request_body = {
+        {"name", "Test User"},
+        {"age", 25},
+        {"email", "test@example.com"}
+    };
+
+    try {
+        auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
+            co_return co_await client.post(baseUrl() + "/test/echo", request_body);
+            });
+
+        EXPECT_EQ(response.result_int(), 200);
+        EXPECT_EQ(response[boost::beast::http::field::content_type], "application/json");
+
+        auto response_json = nlohmann::json::parse(response.body());
+        EXPECT_EQ(response_json["name"], "Test User");
+        EXPECT_EQ(response_json["age"], 25);
+        EXPECT_EQ(response_json["email"], "test@example.com");
+    }
+    catch (const std::exception& e) {
+        FAIL() << "Request failed: " << e.what();
+    }
+}
+
+TEST_F(RoutingTest, RoutePut) {
+    brazier::HttpClient client;
+    client.set_verify_ssl(false);
+    client.set_timeout(std::chrono::seconds(10));
+
+    nlohmann::json body = { {"name", "Put User"}, {"age", 30} };
+
+    try {
+        auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
+            co_return co_await client.put(baseUrl() + "/test/put_item", body);
+            });
+
+        EXPECT_EQ(response.result_int(), 200);
+        auto json = nlohmann::json::parse(response.body());
+        EXPECT_EQ(json["name"], "Put User");
+        EXPECT_EQ(json["age"], 30);
+    }
+    catch (const std::exception& e) {
+        FAIL() << "Request failed: " << e.what();
+    }
+}
+
+TEST_F(RoutingTest, RoutePatch) {
+    tcp_test::TcpClient c(host_global, port_global);
+    ASSERT_TRUE(c.connect());
+
+    std::string body = R"({"age":31})";
+
+    std::string request =
+        "PATCH /test/update_item HTTP/1.1\r\n"
+        "Host: " + host_global + "\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: " + std::to_string(body.size()) + "\r\n"
+        "Connection: close\r\n"
+        "\r\n" + body;
+
+    ASSERT_TRUE(c.send_raw(request));
+
+    auto res = c.read_response(5);
+    ASSERT_TRUE(res.has_value()) << "No response to PATCH";
+
+    EXPECT_EQ(res->result_int(), 200);
+    EXPECT_EQ(res->body(), body);
+
+    auto json = nlohmann::json::parse(res->body());
+    EXPECT_EQ(json["age"], 31);
+}
+
+TEST_F(RoutingTest, RouteDelete) {
+    brazier::HttpClient client;
+    client.set_verify_ssl(false);
+    client.set_timeout(std::chrono::seconds(10));
+
+    try {
+        auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
+            co_return co_await client.del(baseUrl() + "/test/delete");
+            });
+
+        EXPECT_EQ(response.result_int(), 204);
+    }
+    catch (const std::exception& e) {
+        FAIL() << "Request failed: " << e.what();
+    }
+}
+
+TEST_F(RoutingTest, RouteOptions) {
+    tcp_test::TcpClient c(host_global, port_global);
+    ASSERT_TRUE(c.connect());
+
+    ASSERT_TRUE(c.send_raw(
+        "OPTIONS /test/options HTTP/1.1\r\n"
+        "Host: " + host_global + "\r\n"
+        "Connection: close\r\n\r\n"));
+
+    auto res = c.read_response(5);
+    ASSERT_TRUE(res.has_value()) << "No response to OPTIONS";
+
+    EXPECT_EQ(res->result_int(), 204);
+
+    auto allow = res->find(http::field::allow);
+    ASSERT_NE(allow, res->end()) << "OPTIONS must include Allow header";
+    EXPECT_NE(std::string(allow->value()).find("GET"), std::string::npos);
+    EXPECT_NE(std::string(allow->value()).find("OPTIONS"), std::string::npos);
+}
+
+TEST_F(RoutingTest, PostOnGetRoute) {
+    tcp_test::TcpClient c(host_global, port_global);
+    ASSERT_TRUE(c.connect());
+
+    std::string body = R"({"x":1})";
+    ASSERT_TRUE(c.send_raw(
+        "POST /test HTTP/1.1\r\n"
+        "Host: " + host_global + "\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: " + std::to_string(body.size()) + "\r\n"
+        "Connection: close\r\n\r\n" + body));
+
+    auto res = c.read_response(5);
+    ASSERT_TRUE(res.has_value());
+
+    EXPECT_TRUE(res->result_int() == 405 || res->result_int() == 404);
+    if (res->result_int() == 405) {
+        auto allow = res->find(http::field::allow);
+        ASSERT_NE(allow, res->end()) << "405 MUST include Allow header (RFC 9110)";
+        EXPECT_NE(std::string(allow->value()).find("GET"), std::string::npos);
+    }
+}
+
+TEST_F(RoutingTest, GetOnDeleteRoute) {
+    brazier::HttpClient client;
+    client.set_verify_ssl(false);
+    client.set_timeout(std::chrono::seconds(10));
+
+    try {
+        auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
+            co_return co_await client.get(baseUrl() + "/test/delete");
+            });
+
+        EXPECT_TRUE(response.result_int() == 405 || response.result_int() == 404) << "Got " << response.result_int();
+    }
+    catch (const std::exception& e) {
+        FAIL() << "Request failed: " << e.what();
+    }
+}
+
+TEST_F(RoutingTest, JsonResponse) {
     brazier::HttpClient client;
     client.set_verify_ssl(false);
     client.set_timeout(std::chrono::seconds(5));
 
     try {
         auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
-            co_return co_await client.get(base_url + "/test/json");
-        });
+            co_return co_await client.get(baseUrl() + "/test/json");
+            });
 
         EXPECT_EQ(response.result_int(), 200);
         EXPECT_EQ(response[boost::beast::http::field::content_type], "application/json");
@@ -332,53 +565,16 @@ TEST_F(RoutingTest, JsonResponse) {
     }
 }
 
-TEST_F(RoutingTest, PostWithBody) {
-    std::string host = host_global;
-    std::string port = std::to_string(port_global);
-    std::string base_url = "http://" + host + ":" + port;
-
-    brazier::HttpClient client;
-    client.set_verify_ssl(false);
-    client.set_timeout(std::chrono::seconds(5));
-
-    nlohmann::json request_body = {
-        {"name", "Test User"},
-        {"age", 25},
-        {"email", "test@example.com"}
-    };
-
-    try {
-        auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
-            co_return co_await client.post(base_url + "/test/echo", request_body);
-        });
-
-        EXPECT_EQ(response.result_int(), 200);
-        EXPECT_EQ(response[boost::beast::http::field::content_type], "application/json");
-
-        auto response_json = nlohmann::json::parse(response.body());
-
-        EXPECT_EQ(response_json["name"], "Test User");
-        EXPECT_EQ(response_json["age"], 25);
-        EXPECT_EQ(response_json["email"], "test@example.com");
-    }
-    catch (const std::exception& e) {
-        FAIL() << "Request failed: " << e.what();
-    }
-}
 
 TEST_F(RoutingTest, NotFound) {
-    std::string host = host_global;
-    std::string port = std::to_string(port_global);
-    std::string base_url = "http://" + host + ":" + port;
-
     brazier::HttpClient client;
     client.set_verify_ssl(false);
     client.set_timeout(std::chrono::seconds(5));
 
     try {
         auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
-            co_return co_await client.get(base_url + "/nonexistent");
-        });
+            co_return co_await client.get(baseUrl() + "/nonexistent");
+            });
 
         EXPECT_EQ(response.result_int(), 404);
     }
@@ -388,10 +584,6 @@ TEST_F(RoutingTest, NotFound) {
 }
 
 TEST_F(RoutingTest, ResponseTime) {
-    std::string host = host_global;
-    std::string port = std::to_string(port_global); 
-    std::string base_url = "http://" + host + ":" + port;
-
     brazier::HttpClient client;
     client.set_verify_ssl(false);
     client.set_timeout(std::chrono::seconds(5));
@@ -400,8 +592,8 @@ TEST_F(RoutingTest, ResponseTime) {
 
     try {
         auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
-            co_return co_await client.get(base_url + "/test");
-        });
+            co_return co_await client.get(baseUrl() + "/test");
+            });
 
         auto end = std::chrono::steady_clock::now();
         auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
@@ -415,10 +607,6 @@ TEST_F(RoutingTest, ResponseTime) {
 }
 
 TEST_F(RoutingTest, MultipleRequests) {
-    std::string host = host_global;
-    std::string port = std::to_string(port_global);
-    std::string base_url = "http://" + host + ":" + port;
-
     brazier::HttpClient client;
     client.set_verify_ssl(false);
     client.set_timeout(std::chrono::seconds(5));
@@ -429,7 +617,7 @@ TEST_F(RoutingTest, MultipleRequests) {
     for (int i = 0; i < 10; ++i) {
         auto future = boost::asio::co_spawn(io_context,
             [&]() -> boost::asio::awaitable<brazier::Response> {
-                co_return co_await client.get(base_url + "/test");
+                co_return co_await client.get(baseUrl() + "/test");
             },
             boost::asio::use_future
         );
@@ -453,4 +641,30 @@ TEST_F(RoutingTest, MultipleRequests) {
 
     io_context.stop();
     io_thread.join();
+}
+
+TEST_F(RoutingTest, PayloadTooLarge) {
+    ASSERT_NE(g_test_server, nullptr);
+    const std::size_t limit = g_test_server->getMaxBodySize();
+    const std::size_t body_size = limit * 4;
+
+    tcp_test::TcpClient c(host_global, port_global);
+    ASSERT_TRUE(c.connect());
+
+    std::string headers =
+        "POST /ext/test HTTP/1.1\r\n"
+        "Host: " + host_global + "\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: " + std::to_string(body_size) + "\r\n"
+        "Connection: close\r\n\r\n";
+
+    ASSERT_TRUE(c.send_raw(headers));
+    auto res = c.read_response(5);
+
+    if (res.has_value()) {
+        EXPECT_EQ(res->result_int(), 413);
+    }
+    else {
+        EXPECT_TRUE(c.is_connection_closed(2)) << "No response and connection not closed";
+    }
 }
