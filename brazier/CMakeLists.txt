@@ -22,8 +22,13 @@ endif()
 if(MSVC)
     add_compile_options(/utf-8 /bigobj)
 
-    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Zi")
-    set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /DEBUG /OPT:REF /OPT:ICF")
+    if(NOT BUILD_SHARED_LIBS)
+        set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Zi /GL")
+        set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /LTCG /DEBUG /OPT:REF /OPT:ICF")
+    else()
+        set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Zi")
+        set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /DEBUG /OPT:REF /OPT:ICF")
+    endif()
 endif()
 
 find_package(Boost CONFIG REQUIRED COMPONENTS beast asio system thread filesystem)
@@ -115,17 +120,19 @@ target_compile_definitions(brazier_core_objects PUBLIC
     BOOST_ASIO_HAS_STD_COROUTINE
 )
 
-target_precompile_headers(brazier_core_objects PRIVATE
-    <boost/asio.hpp>
-    <boost/beast.hpp>
-    <fmt/format.h>
-    <nlohmann/json.hpp>
-    <openssl/ssl.h>
-    <coroutine>
-    <string>
-    <vector>
-    <memory>
-)
+if(NOT (BUILD_SHARED_LIBS AND MSVC))
+    target_precompile_headers(brazier_core_objects PRIVATE
+        <boost/asio.hpp>
+        <boost/beast.hpp>
+        <fmt/format.h>
+        <nlohmann/json.hpp>
+        <openssl/ssl.h>
+        <coroutine>
+        <string>
+        <vector>
+        <memory>
+    )
+endif()
 
 add_library(brazier_core $<TARGET_OBJECTS:brazier_core_objects>)
 

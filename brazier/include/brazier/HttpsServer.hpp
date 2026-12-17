@@ -114,8 +114,6 @@ namespace brazier {
 
         /** @brief Thread running the periodic server statistics loop. */
         std::thread       stats_thread_;
-        /** @brief Indicates that the server should stop its statistics loop. */
-        std::atomic<bool> shutdown_flag_{ false };
 
         /** @brief Protects coordination with the statistics thread. */
         std::mutex              stats_mutex_;
@@ -281,6 +279,9 @@ namespace brazier {
         int getMaxHeaderSize()  const { return max_header_size_; }
 
     private:
+        /** @brief Opens per-worker listeners or falls back to one round-robin listener. */
+        void open_listeners();
+
         /** @brief Initializes database-backed queue and cache connections. */
         void initializeConnections();
 
