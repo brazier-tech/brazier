@@ -18,6 +18,7 @@
  * along with brazier; if not, see <https://www.gnu.org/licenses/>.
  */
 
+
 #include "main.h"
 
 std::shared_ptr<brazier::HttpServer>      g_test_http_server;
@@ -55,19 +56,70 @@ namespace {
         return false;
     }
 
-} 
+    bool WaitForHttpsServer(
+        const std::string& host,
+        int port,
+        int max_attempts = 30)
+    {
+        for (int i = 0; i < max_attempts; ++i) {
+            try {
+                boost::asio::io_context io;
+
+                boost::asio::ssl::context ctx(
+                    boost::asio::ssl::context::tls_client);
+
+                ctx.set_verify_mode(boost::asio::ssl::verify_none);
+
+                boost::asio::ssl::stream<
+                    boost::asio::ip::tcp::socket> stream(io, ctx);
+
+                boost::asio::ip::tcp::resolver resolver(io);
+
+                auto endpoints = resolver.resolve(
+                    host, std::to_string(port));
+
+                boost::asio::connect(
+                    stream.next_layer(), endpoints);
+
+                stream.handshake(
+                    boost::asio::ssl::stream_base::client);
+
+                boost::system::error_code ec;
+                stream.next_layer().close(ec);
+
+                return true;
+            }
+            catch (const std::exception&) {
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(200));
+            }
+        }
+
+        return false;
+    }
+
+}
+
 
 int main(int argc, char** argv) {
+    setlocale(LC_ALL, "");
     try {
         testing::InitGoogleTest(&argc, argv);
         brazier::ConfigManager::initGlobal("config_test.json");
         brazier::ConfigManager::getGlobal().setAutoSave(false);
 
-        host_global = normalizeHost(brazier::ConfigManager::getGlobal().get("server.host", std::string("127.0.0.1")));
-        port_global = brazier::ConfigManager::getGlobal().get<int>("server.port", 3502);
+        host_global = normalizeHost(brazier::ConfigManager::getGlobal().get("http_server.host", std::string("127.0.0.1")));
+        port_global = brazier::ConfigManager::getGlobal().get<int>("http_server.port", 3502);
 
         https_host_global = normalizeHost(brazier::ConfigManager::getGlobal().get("https_server.host", std::string("127.0.0.1")));
         https_port_global = brazier::ConfigManager::getGlobal().get<int>("https_server.port", 8443);
+
+
+        if (port_global == https_port_global &&
+            host_global == https_host_global) {
+            throw std::runtime_error(
+                "HTTP and HTTPS are configured to use the same address and port");
+        }
 
         if (kStartHttpServer) {
             g_test_http_server = std::make_shared<brazier::HttpServer>(host_global, port_global);
@@ -109,8 +161,15 @@ int main(int argc, char** argv) {
                 }
                 });
 
-            if (!WaitForServer(https_host_global, https_port_global)) {
-                brazier::Logger::log("HTTPS server failed to start within timeout", "ERROR");
+            if (!WaitForHttpsServer(https_host_global, https_port_global)) {
+                brazier::Logger::log(
+                    "HTTPS TLS handshake failed or server is unavailable",
+                    "ERROR");
+            }
+            else {
+                brazier::Logger::log(
+                    "HTTPS TLS handshake successful",
+                    "SUCCESS");
             }
         }
 
