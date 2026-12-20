@@ -8,218 +8,182 @@
 
 #include "../include/brazier/HttpsServer.hpp"
 
+namespace brazier {
+
+    HttpsServer::HttpsServer(const std::string& host, unsigned short port) : HttpServer(host, static_cast<std::uint16_t>(port)) {}
+
+    HttpsServer::HttpsServer(const std::string& host, unsigned short port, const TlsConfig& tls) : HttpServer(host, static_cast<std::uint16_t>(port)), tls_(tls), tls_config_from_user_(true) {}
+
+    HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes) : HttpServer(host, static_cast<std::uint16_t>(port), std::move(routes)) {}
+
+    HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes, const TlsConfig& tls) : HttpServer(host, static_cast<std::uint16_t>(port), std::move(routes)), tls_(tls), tls_config_from_user_(true) {}
+
+    bool HttpsServer::initialize()
+    {
+        if (!HttpServer::initialize())
+            return false;
+
+        Logger::log("HTTPS server initialized on " + host_ + ":" + std::to_string(port_) + " [TLS]", "SUCCESS");
+        return true;
+    }
 
 
-net::awaitable<void> brazier::HttpsServer::handle_connection(tcp::socket socket)
-{
-    ConnectionSlotGuard guard(connection_count_, shutdown_mutex_, shutdown_cv_);
+    void HttpsServer::prepare_protocol()
+    {
+        load_tls_config_from_global();
 
-    try {
-        socket.set_option(tcp::no_delay(true));
-        socket.set_option(boost::asio::socket_base::keep_alive(true));
+        ssl_ctx_ = std::make_shared<ssl::context>(ssl::context::tls_server);
 
-        auto ctx = get_ssl_ctx();
-        ssl::stream<tcp::socket> stream(std::move(socket), *ctx);
+        configure_tls();
 
-        {
-            net::steady_timer hs_timer(co_await net::this_coro::executor);
+        load_common_config_from_global();
 
-            hs_timer.expires_after(tls_.handshake_timeout);
+        load_limits_from_config();
+    }
 
-            hs_timer.async_wait([&](beast::error_code ec) {
-                if (!ec) {
-                    beast::error_code ignore;
-                    stream.next_layer().close(ignore);
+    const char* HttpsServer::protocol_name() const noexcept
+    {
+        return "HTTPS";
+    }
+
+    int HttpsServer::compute_max_body_size(int ram_mb, std::uint64_t max_conn) {
+        constexpr int kBodyRamBudgetPct = 25;
+        constexpr int kMinBody = 64 * 1024;
+        constexpr int kMaxBodyCap = 16 * 1024 * 1024;
+
+        if (max_conn == 0)
+            max_conn = 1;
+
+        const std::int64_t ram_bytes = static_cast<std::int64_t>(ram_mb) * 1024 * 1024;
+        const std::int64_t budget = ram_bytes * kBodyRamBudgetPct / 100;
+        const std::int64_t per_conn = budget / static_cast<std::int64_t>(max_conn);
+
+        if (per_conn < kMinBody)
+            return kMinBody;
+
+        if (per_conn > kMaxBodyCap)
+            return kMaxBodyCap;
+
+        return static_cast<int>(per_conn);
+    }
+
+    int HttpsServer::compute_max_header_size(int ram_mb, std::uint64_t max_conn) {
+        constexpr int kHeaderRamBudgetPct = 1;
+        constexpr int kMinHeader = 4 * 1024;
+        constexpr int kMaxHeaderCap = 32 * 1024;
+
+        if (max_conn == 0)
+            max_conn = 1;
+
+        const std::int64_t ram_bytes = static_cast<std::int64_t>(ram_mb) * 1024 * 1024;
+        const std::int64_t budget = ram_bytes * kHeaderRamBudgetPct / 100;
+        const std::int64_t per_conn = budget / static_cast<std::int64_t>(max_conn);
+
+        if (per_conn < kMinHeader)
+            return kMinHeader;
+
+        if (per_conn > kMaxHeaderCap)
+            return kMaxHeaderCap;
+
+        return static_cast<int>(per_conn);
+    }
+
+
+
+    void HttpsServer::load_common_config_from_global() {
+
+        keep_alive_timeout_ = std::chrono::seconds(config.get("protocol.keep_alive_timeout", 60));
+        server_name_ = config.get("protocol.server_name", std::string("brazier"));
+        hsts_enabled_ = config.get("https_server.hsts.enabled", true);
+        hsts_header_ = config.get("https_server.hsts.header", std::string("max-age=31536000"));
+
+        static_headers_.clear();
+        static_headers_ += "Server: " + server_name_ + "\r\n";
+
+        if (hsts_enabled_)
+            static_headers_ += "Strict-Transport-Security: " + hsts_header_ + "\r\n";
+
+    }
+
+    void HttpsServer::load_tls_config_from_global() {
+        if (tls_config_from_user_)
+            return;
+
+        tls_.cert_pem = config.get("https_server.tls.cert_pem", std::string(""));
+        tls_.key_pem = config.get("https_server.tls.key_pem", std::string(""));
+        tls_.cert_file = config.get("https_server.tls.cert_file", std::string("server.crt"));
+        tls_.key_file = config.get("https_server.tls.key_file", std::string("server.key"));
+        tls_.ca_file = config.get("https_server.tls.ca_file", std::string(""));
+        tls_.handshake_timeout = std::chrono::seconds(config.get("https_server.tls.handshake_timeout", 15));
+
+        tls_.conf.clear();
+        try {
+            json conf = config.getJson("https_server.tls.conf");
+
+            if (conf.is_array()) {
+                for (const auto& item : conf) {
+                    if (!item.is_array() || item.empty() || item.size() > 2) {
+                        throw std::runtime_error("https_server.tls.conf: each entry must be [command] or [command, value]");
+                    }
+
+                    std::string cmd = item[0].get<std::string>();
+                    std::string val = item.size() > 1 ? item[1].get<std::string>() : "";
+
+                    tls_.conf.emplace_back(std::move(cmd), std::move(val));
                 }
-                });
-
-            beast::error_code hs_ec;
-            co_await stream.async_handshake(ssl::stream_base::server, net::redirect_error(net::use_awaitable, hs_ec));
-
-            hs_timer.cancel();
-
-            if (hs_ec) {
-                Logger::log("TLS handshake failed: " + hs_ec.message(), "WARNING");
-
-                co_return;
             }
         }
-
-        std::optional<http::request_parser<http::string_body>> parser;
-
-        http::response<http::string_body> res;
-        beast::flat_buffer buffer;
-        bool keep_alive = true;
-
-        net::steady_timer idle_timer(co_await net::this_coro::executor);
-        const auto IDLE_TIMEOUT = keep_alive_timeout_;
-        bool timed_out = false;
-
-        auto reset_timer = [&]() {
-            idle_timer.expires_after(IDLE_TIMEOUT);
-            idle_timer.async_wait([&](beast::error_code ec) {
-                if (!ec) {
-                    timed_out = true;
-
-                    beast::error_code ignore;
-                    stream.next_layer().close(ignore);
-                }
-                });
-            };
-
-        reset_timer();
-
-        while (keep_alive && !timed_out) {
-            parser.emplace();
-
-            parser->body_limit(static_cast<std::uint64_t>(max_body_size_));
-            parser->header_limit(static_cast<std::uint32_t>(max_header_size_));
-
-            beast::error_code ec;
-
-            co_await http::async_read(stream, buffer, *parser, net::redirect_error(net::use_awaitable, ec));
-
-            if (ec == http::error::body_limit) {
-                http::response<http::string_body> err{ http::status::payload_too_large, 11 };
-
-                err.set(http::field::content_type, "text/plain");
-                err.set(http::field::connection, "close");
-
-                err.body() = "Payload too large";
-
-                err.prepare_payload();
-
-                beast::error_code write_ec;
-                co_await http::async_write(stream, err, net::redirect_error(net::use_awaitable, write_ec));
-
-                break;
-            }
-
-            if (ec == http::error::header_limit) {
-                http::response<http::string_body> err{ http::status::request_header_fields_too_large, 11 };
-
-                err.set(http::field::content_type, "text/plain");
-                err.set(http::field::connection, "close");
-
-                err.body() = "Header too large";
-
-                err.prepare_payload();
-
-                beast::error_code write_ec;
-                co_await http::async_write(stream, err, net::redirect_error(net::use_awaitable, write_ec));
-
-                break;
-            }
-
-            if (ec == http::error::end_of_stream)
-                break;
-
-            if (ec)
-                break;
-
-            reset_timer();
-
-            http::request<http::string_body> req = parser->release();
-            total_requests_.fetch_add(1, std::memory_order_relaxed);
-            keep_alive = req.keep_alive();
-
-            res.clear();
-            res.version(req.version());
-            res.keep_alive(keep_alive);
-
-            try {
-                co_await router_.handle_request(req, res);
-            }
-            catch (const std::exception& e) {
-                Logger::log("Router error: " + std::string(e.what()), "ERROR");
-
-                res.result(http::status::internal_server_error);
-
-                res.set(http::field::content_type, "application/json");
-
-                res.body() = R"({"error":"internal server error"})";
-
-                keep_alive = false;
-            }
-
-            res.prepare_payload();
-
-            std::string flat;
-            flat.reserve(256 + static_headers_.size() + res.body().size());
-
-            flat += "HTTP/1.1 ";
-            flat += std::to_string(res.result_int());
-            flat += ' ';
-            flat += res.reason();
-            flat += "\r\n";
-
-            flat += static_headers_;
-
-            flat += "Connection: ";
-            flat += keep_alive ? "keep-alive\r\n" : "close\r\n";
-
-            for (const auto& field : res.base()) {
-                flat += field.name_string();
-                flat += ": ";
-                flat += field.value();
-                flat += "\r\n";
-            }
-
-            flat += "\r\n";
-            flat += res.body();
-
-            ec.clear();
-            co_await net::async_write(stream, net::buffer(flat), net::redirect_error(net::use_awaitable, ec));
-
-            if (ec)
-                break;
-
-            buffer.consume(buffer.size());
-
-            if (!keep_alive)
-                break;
-        }
-
-        idle_timer.cancel();
-
-        {
-            net::steady_timer sd_timer(co_await net::this_coro::executor);
-
-            sd_timer.expires_after(std::chrono::seconds(2));
-
-            sd_timer.async_wait([&](beast::error_code ec) {
-                if (!ec) {
-                    beast::error_code ignore;
-                    stream.next_layer().close(ignore);
-                }
-                });
-
-            beast::error_code sd_ec;
-            co_await stream.async_shutdown(net::redirect_error(net::use_awaitable, sd_ec));
-
-            sd_timer.cancel();
-        }
-
-        {
-            beast::error_code ec;
-            stream.next_layer().shutdown(tcp::socket::shutdown_both, ec);
-            stream.next_layer().close(ec);
+        catch (const std::exception& e) {
+            Logger::log("https_server.tls.conf not loaded: " + std::string(e.what()), "WARNING");
         }
     }
-    catch (const boost::system::system_error& e) {
-        auto code = e.code();
-        if (code != net::error::connection_reset && code != net::error::connection_aborted && code != net::error::eof &&
-            code != net::error::operation_aborted && code != net::error::broken_pipe && code != ssl::error::stream_truncated) {
 
-            Logger::log("HTTPS connection error: " + std::string(e.what()), "ERROR");
+    void HttpsServer::load_limits_from_config() {
+        const int ram_mb = platform::get_system_memory_mb();
+
+        const int testing_conn = config.get("protocol.max_connections_testing", 0);
+        const int testing_body = config.get("protocol.max_body_size_testing", 0);
+        const int testing_hdr = config.get("protocol.max_header_size_testing", 0);
+
+        const bool testing_mode = testing_conn > 0 || testing_body > 0 || testing_hdr > 0;
+
+        if (testing_conn > 0) {
+            max_connections_ = testing_conn;
         }
-    }
-    catch (const std::exception& e) {
-        Logger::log("HTTPS connection error: " + std::string(e.what()), "ERROR");
-    }
-    catch (...) {
-        Logger::log("Unknown HTTPS connection error", "ERROR");
+        else if (int value = config.get("protocol.max_connections", 0); value > 0) {
+            max_connections_ = value;
+        }
+        else {
+            const int fd_limit = platform::get_fd_limit();
+            max_connections_ = fd_limit * 8 / 10;
+        }
+
+        if (testing_body > 0) {
+            max_body_size_ = testing_body;
+        }
+        else if (int value = ConfigManager::getGlobal().get("protocol.max_body_size", 0); value > 0) {
+            max_body_size_ = value;
+        }
+        else {
+            max_body_size_ = compute_max_body_size(ram_mb, max_connections_);
+        }
+
+        if (testing_hdr > 0) {
+            max_header_size_ = testing_hdr;
+        }
+        else if (int value = ConfigManager::getGlobal().get("protocol.max_header_size", 0); value > 0) {
+            max_header_size_ = value;
+        }
+        else {
+            max_header_size_ = compute_max_header_size(ram_mb, max_connections_);
+        }
+
+        Logger::log(std::string(testing_mode ? "[TESTING] " : "") +
+            "Final HTTPS limits: max_connections=" + std::to_string(max_connections_) +
+            ", max_body=" + std::to_string(max_body_size_ / 1024) + "KB" +
+            ", max_header=" + std::to_string(max_header_size_ / 1024) + "KB" +
+            " (RAM=" + std::to_string(ram_mb) + "MB)",
+            testing_mode ? "WARNING" : "INFO");
     }
 
-    co_return;
 }

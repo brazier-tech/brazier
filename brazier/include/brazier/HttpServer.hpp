@@ -176,7 +176,7 @@ namespace brazier {
 
         /** @brief Maximum accepted request body size. */
         int max_body_size_ = 1024 * 1024;
-
+        
         /** @brief Maximum accepted request header size. */
         int max_header_size_ = 8 * 1024;
 
@@ -213,4 +213,4 @@ namespace brazier {
         }
     };
 
-} // namespace brazier
+} 

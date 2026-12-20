@@ -12,9 +12,9 @@ namespace brazier {
 
     brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port) : port_(port), host_(host) {}
 
-    void brazier::HttpServer::setRouter(Router router) { router_ = std::move(router); }
+    void brazier::HttpServer::setRouter(Router router) {router_ = std::move(router);}
 
-    void brazier::HttpServer::prepare_protocol() {}
+    void brazier::HttpServer::prepare_protocol(){}
 
     const char* HttpServer::protocol_name() const noexcept
     {
@@ -98,10 +98,10 @@ namespace brazier {
 
             max_connections_ = ConfigManager::getGlobal().get("protocol.max_connections", 10000);
 
-
+           
             prepare_protocol();
 
-
+           
 
             const std::size_t io_count = platform::get_thread_count();
 
@@ -214,7 +214,7 @@ namespace brazier {
                 if (t.joinable())
                     t.join();
 
-            Logger::log(std::string(protocol_name()) + " Server stopped", "INFO");
+            Logger::log(std::string(protocol_name()) + " Server stopped","INFO");
         }
         catch (const std::exception& e) {
             Logger::log("Server run failed: " + std::string(e.what()), "ERROR");
@@ -238,7 +238,7 @@ namespace brazier {
             return;
         }
 
-        Logger::log(std::string(protocol_name()) + " Server stopping (graceful)...", "INFO");
+        Logger::log(std::string(protocol_name()) +" Server stopping (graceful)...","INFO");
 
         {
             std::lock_guard<std::mutex> lock(stats_mutex_);
