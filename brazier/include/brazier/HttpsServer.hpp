@@ -1,6 +1,5 @@
-
 /**
- * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safyannikov.
+ * Copyright (c) 2026 Kirill Sergeev, Nikolay Sugonyako, Andrey Agarkov, Hlib Safiannikov.
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
  * This source code is licensed under the LGPL license found in the
@@ -359,16 +358,16 @@ namespace brazier {
         /**
          * @brief Returns the maximum accepted HTTP request header size.
          * @return Header size limit in bytes.
-         */
-        int getMaxHeaderSize() const { return max_header_size_; }
-
-    private:
         /**
          * @brief Initializes database-backed queue and cache connections.
          *
          * Uses the shared connection settings from the global configuration.
          * Connection failures are logged and do not abort HTTPS initialization.
          */
+        int getMaxHeaderSize() const { return max_header_size_; }
+        /** @brief Initializes database-backed queue and cache connections. */
+    private:
+        /** @brief Initializes database-backed queue and cache connections. */
         void initializeConnections();
 
         /**
@@ -434,10 +433,7 @@ namespace brazier {
          * supplied context, and verifies that the private key matches the
          * leaf certificate. Throws an exception if parsing or validation fails.
          */
-        void load_cert_from_memory(ssl::context& ctx,
-            const std::string& cert_pem,
-            const std::string& key_pem
-        );
+        void load_cert_from_memory(ssl::context& ctx, const std::string& cert_pem, const std::string& key_pem);
 
         /**
          * @brief Returns a shared pointer to the current TLS context under a shared lock.

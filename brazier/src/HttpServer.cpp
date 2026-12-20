@@ -8,50 +8,15 @@
 
 #include "../include/brazier/HttpServer.hpp"
 
-#include <utility>
 
- /**
-  * @brief Constructs an HTTP server and creates its HTTP listener.
-  * @param host Local address on which the server listens.
-  * @param port Local TCP port on which the server listens.
-  *
-  * Delegates to the protected constructor with HTTP listener creation enabled.
-  */
-brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port)
-    : HttpServer(host, port, true) {
-}
 
-/**
- * @brief Constructs an HTTP server with the supplied routes.
- * @param host Local address on which the server listens.
- * @param port Local TCP port on which the server listens.
- * @param routes Router containing the routes used by this server.
- *
- * Moves the supplied router into the base server and creates the HTTP listener.
- */
-brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes)
-    : HttpServer(host, port, std::move(routes), true) {
-}
 
-/**
- * @brief Constructs the base server with optional HTTP listener creation.
- * @param host Local address associated with the server.
- * @param port Local TCP port associated with the server.
- * @param create_http_listener If true, opens, binds, and listens on the HTTP endpoint.
- *
- * The acceptor is associated with the server I/O context in either case. When
- * create_http_listener is false, no plaintext HTTP endpoint is opened or bound;
- * this mode is used by derived servers that provide their own listener.
- * A work guard is created when the HTTP listener is enabled.
- */
-brazier::HttpServer::HttpServer(
-    const std::string& host,
-    std::uint16_t port,
-    bool create_http_listener
-)
-    : acceptor_(io_),
-    port_(port),
-    host_(host) {
+brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port) : HttpServer(host, port, true) {}
+
+brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes) : HttpServer(host, port, std::move(routes), true) {}
+
+
+brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, bool create_http_listener) : acceptor_(io_), port_(port), host_(host) {
     if (create_http_listener) {
         tcp::endpoint endpoint(net::ip::make_address(host), port);
 
@@ -66,42 +31,14 @@ brazier::HttpServer::HttpServer(
     }
 }
 
-/**
- * @brief Constructs the base server with routes and optional HTTP listener creation.
- * @param host Local address associated with the server.
- * @param port Local TCP port associated with the server.
- * @param routes Router containing the routes used by this server.
- * @param create_http_listener If true, opens, binds, and listens on the HTTP endpoint.
- *
- * Delegates listener and endpoint initialization to the other protected
- * constructor, then moves the supplied routes into the base server.
- */
-brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes, bool create_http_listener)
-    : HttpServer(host, port, create_http_listener) {
-    router_ = std::move(routes);
-}
 
-/**
- * @brief Replaces the router used to dispatch incoming HTTP requests.
- * @param router Router whose routes will be used by this server.
- *
- * Moves the supplied router into the server. Call this before request handling
- * begins; changing routes is not synchronized with concurrent request dispatch.
- */
-void brazier::HttpServer::setRouter(Router router) {
-    router_ = std::move(router);
-}
+brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes, bool create_http_listener) : HttpServer(host, port, create_http_listener) {router_ = std::move(routes);}
 
 
-/**
- * @brief Initializes the HTTP server and its shared dependencies.
- * @return True when initialization completes successfully; false if an exception occurs.
- *
- * Initializes the logger and signal handlers, registers configured filesystem
- * drivers, selects the default storage driver, initializes queue and cache
- * connections, and logs the endpoint. Connection failures handled inside
- * initializeConnections() are logged there and do not by themselves abort initialization.
- */
+void brazier::HttpServer::setRouter(Router router) {router_ = std::move(router);}
+
+
+
 bool brazier::HttpServer::initialize() {
     try {
         Logger::init("debug.log");
@@ -110,149 +47,205 @@ bool brazier::HttpServer::initialize() {
         json drivers = ConfigManager::getGlobal().getJson("filesystem.drivers");
 
         for (auto& [name, cfg] : drivers.items()) {
-            if (name == "default") continue;
+            if (name == "default") 
+                continue;
 
             auto driver = std::make_shared<brazier::FileDriver>();
+
             driver->setRootPath(cfg.value("root", "./"));
             driver->initAsync();
-
             StorageManager::getInstance().registerDriver(name, driver);
         }
 
         std::string def = ConfigManager::getGlobal().getNested<std::string>("filesystem.default", "local");
+
         if (StorageManager::getInstance().hasDriver(def)) {
             StorageManager::getInstance().setDefaultDriver(def);
         }
 
+        keep_alive_timeout_ = std::chrono::seconds(ConfigManager::getGlobal().get("protocol.keep_alive_timeout", 60));
+        max_connections_ = ConfigManager::getGlobal().get("protocol.max_connections", 10000);
+
+        const int io_count = platform::get_thread_count();
+
+        io_contexts_.reserve(io_count);
+        work_guards_.reserve(io_count);
+
+        for (int i = 0; i < io_count; ++i) {
+            auto io = std::make_unique<net::io_context>();
+
+            work_guards_.push_back(std::make_unique<net::executor_work_guard<net::io_context::executor_type>>(io->get_executor()));
+            io_contexts_.push_back(std::move(io));
+        }
+
+        open_listeners();
+
         initializeConnections();
-        Logger::log("Server initialized on " + host_ + ":" + std::to_string(port_), "SUCCESS");
+
+        Logger::log("HTTP Server initialized on " + host_ + ":" + std::to_string(port_) +
+                    " [io_contexts=" + std::to_string(io_count) + ", acceptors=" + std::to_string(acceptors_.size()) +
+                    ", dispatch=" + (acceptors_.size() == 1 ? "round-robin" : "SO_REUSEPORT") + "]", "SUCCESS");
+
         return true;
     }
     catch (const std::exception& e) {
         Logger::log("Initialization failed: " + std::string(e.what()), "ERROR");
+
         return false;
     }
 }
 
-/**
- * @brief Starts the HTTP accept loop, worker threads, and statistics reporting.
- *
- * Schedules the accept coroutine, creates worker threads that initialize the
- * engine and run the server I/O context, and starts a statistics thread. The
- * method blocks while joining the worker threads. Runtime exceptions are logged
- * and rethrown to the caller.
- */
+
 void brazier::HttpServer::run() {
     try {
-        net::co_spawn(io_, accept_loop(), net::detached);
+        const int io_count = static_cast<int>(io_contexts_.size());
+        const bool split_accept = acceptors_.size() == 1;
 
-        int threads_count = std::thread::hardware_concurrency();
-        if (threads_count == 0) threads_count = 1;
+        pending_accept_operations_ = 2 * acceptors_.size();
 
-        Logger::log("Starting " + std::to_string(threads_count) + " worker threads", "INFO");
+        for (std::size_t i = 0; i < acceptors_.size(); ++i) {
+            auto& acceptor = *acceptors_[i];
+            auto loop = split_accept ? accept_and_dispatch(acceptor, 0) : accept_loop(acceptor);
 
-        for (int i = 0; i < threads_count; ++i) {
-            threads_.emplace_back([this] {
-                brazier::Engine::init(io_);
-                io_.run();
-                });
+            net::co_spawn(*io_contexts_[i], std::move(loop), [this](std::exception_ptr error) {
+                if (error)
+                    Logger::log("HTTP accept loop terminated with an exception", "ERROR");
+
+                accept_operation_finished();
+            });
         }
 
-        shutdown_flag_.store(false, std::memory_order_release);
-        stats_thread_ = std::thread([this] {
-            while (!shutdown_flag_.load(std::memory_order_acquire)) {
-                std::this_thread::sleep_for(10s);
-                if (shutdown_flag_.load(std::memory_order_acquire)) break;
+        for (auto& io : io_contexts_) {
+            threads_.emplace_back([io_ptr = io.get()] {
+                Engine::init(*io_ptr);
 
-                Logger::log("STATS - Active connections: " + std::to_string(connection_count_.load()) +
-                    ", Total requests: " + std::to_string(total_requests_.load()), "INFO");
+                for (;;) {
+                    try {
+                        io_ptr->run();
+
+                        return;
+                    } 
+                    catch (const std::exception& e) {
+                        Logger::log("HTTP handler exception: " + std::string(e.what()), "ERROR");
+                    } 
+                    catch (...) {
+                        Logger::log("Unknown HTTP handler exception", "ERROR");
+                    }
+                }
+            });
+        }
+
+        Logger::log("Starting " + std::to_string(io_count) + " io_context(s) over " + std::to_string(threads_.size()) + " thread(s)", "INFO");
+
+        {
+            while (!shutdown_flag_.load(std::memory_order_acquire)) {
+                std::unique_lock<std::mutex> lock(stats_mutex_);
+
+                stats_cv_.wait_for(lock, std::chrono::seconds(10), [this] { return shutdown_flag_.load(std::memory_order_acquire); });
+
+                if (shutdown_flag_.load(std::memory_order_acquire))
+                    break;
+
+                Logger::log("STATS - Active connections: " + std::to_string(connection_count_.load()) + ", Total requests: " + std::to_string(total_requests_.load()), "INFO");
             }
+        }
+
+        for (std::size_t i = 0; i < acceptors_.size(); ++i) {
+            net::post(*io_contexts_[i], [this, i] {
+                boost::system::error_code ec;
+                acceptors_[i]->close(ec);
+                accept_operation_finished();
+            });
+        }
+
+        {
+            std::unique_lock<std::mutex> lock(shutdown_mutex_);
+            const bool drained = shutdown_cv_.wait_for(lock, std::chrono::seconds(10), [this] {
+                return pending_accept_operations_ == 0 && connection_count_.load(std::memory_order_acquire) == 0;
             });
 
-        for (auto& t : threads_) {
-            if (t.joinable()) {
-                t.join();
-            }
+            if (!drained)
+                Logger::log("Graceful shutdown timeout: " + std::to_string(connection_count_.load()) + " active connections, " + std::to_string(pending_accept_operations_) + " outstanding accept operations", "WARNING");
         }
+
+        for (auto& guard : work_guards_)
+            guard->reset();
+
+        for (auto& io : io_contexts_)
+            io->stop();
+
+        for (auto& t : threads_)
+            if (t.joinable()) 
+                t.join();
+
+        Logger::log("HTTP Server stopped", "INFO");
     }
     catch (const std::exception& e) {
         Logger::log("Server run failed: " + std::string(e.what()), "ERROR");
+
         throw;
     }
 }
 
-/**
- * @brief Signals shutdown of the HTTP server.
- *
- * Sets the shutdown flag, releases the I/O work guard, stops the I/O context,
- * joins the statistics thread when it is running, and logs the stop event.
- */
-void brazier::HttpServer::stop() {
-    shutdown_flag_.store(true);
+void brazier::HttpServer::accept_operation_finished() {
+    std::lock_guard<std::mutex> lock(shutdown_mutex_);
 
-    work_guard_.reset();
-    io_.stop();
-
-    if (stats_thread_.joinable()) {
-        stats_thread_.join();
-    }
-    Logger::log("Server stopped", "INFO");
+    if (--pending_accept_operations_ == 0)
+        shutdown_cv_.notify_all();
 }
 
-/**
- * @brief Returns the configured local TCP port.
- * @return Port on which this server is configured to listen.
- */
+void brazier::HttpServer::stop() {
+    if (shutting_down_.exchange(true, std::memory_order_acq_rel)) {
+        Logger::log("HTTP Server stop() ignored (already stopping/stopped)", "INFO");
+
+        return;
+    }
+
+    Logger::log("HTTP Server stopping (graceful)...", "INFO");
+
+    {
+        std::lock_guard<std::mutex> lock(stats_mutex_);
+        shutdown_flag_.store(true, std::memory_order_release);
+    }
+
+    stats_cv_.notify_one();
+}
+
+
 std::uint16_t brazier::HttpServer::getPort() const {
     return port_;
 }
 
-/**
- * @brief Returns the configured local address.
- * @return Constant reference to the configured host address.
- */
+
 const std::string& brazier::HttpServer::getHost() const {
     return host_;
 }
 
-/**
- * @brief Initializes connections to the configured queue and cache services.
- *
- * Attempts to connect to the queue using the nosql configuration and to the
- * cache using the redis configuration. Each connection failure is caught and
- * logged independently so failure of one service does not prevent attempting
- * the other connection.
- */
+
 void brazier::HttpServer::initializeConnections() {
     try {
-        Queue::connect(ConfigManager::getGlobal().get("nosql.host", "127.0.0.1"),
-            ConfigManager::getGlobal().get("nosql.port", 6379));
+        std::string nosql_host = ConfigManager::getGlobal().get("nosql.host", "127.0.0.1");
+        int nosql_port = ConfigManager::getGlobal().get("nosql.port", 6379);
+
+        Queue::connect(nosql_host, nosql_port);
     }
     catch (const std::exception& e) {
         Logger::log("Connection to queue failed: " + std::string(e.what()), "ERROR");
     }
 
     try {
-        Cache::connect(ConfigManager::getGlobal().get("redis.host", "127.0.0.1"),
-            ConfigManager::getGlobal().get("redis.port", 6379));
+        std::string redis_host = ConfigManager::getGlobal().get("redis.host", "127.0.0.1");
+        int redis_port = ConfigManager::getGlobal().get("redis.port", 6379);
+
+        Cache::connect(redis_host, redis_port);
     }
     catch (const std::exception& e) {
         Logger::log("Connection to NOSQL database failed: " + std::string(e.what()), "ERROR");
     }
 }
 
-/**
- * @brief Reads requests from an accepted socket and sends routed HTTP responses.
- * @param socket Accepted TCP socket representing the client connection.
- * @return Awaitable that completes after the connection is closed.
- *
- * Tracks the active connection, applies socket options and an idle timeout,
- * processes keep-alive requests, dispatches each request through router_, and
- * writes the corresponding response. Connection errors are logged and the
- * active connection count is decremented before the coroutine returns.
- */
 net::awaitable<void> brazier::HttpServer::handle_connection(tcp::socket socket) {
-    connection_count_++;
+    ConnectionSlotGuard slot_guard(connection_count_, shutdown_mutex_, shutdown_cv_);
 
     try {
         http::request<http::string_body> req;
@@ -263,41 +256,23 @@ net::awaitable<void> brazier::HttpServer::handle_connection(tcp::socket socket) 
         socket.set_option(tcp::no_delay(true));
         socket.set_option(boost::asio::socket_base::keep_alive(true));
 
-        net::steady_timer idle_timer(co_await net::this_coro::executor);
-        const auto IDLE_TIMEOUT = std::chrono::seconds(ConfigManager::getGlobal().get("keep-alive-timeout", 60));
-        bool timed_out = false;
-
-        auto reset_timer = [&]() {
-            idle_timer.expires_after(IDLE_TIMEOUT);
-            idle_timer.async_wait([&](beast::error_code ec) {
-                if (!ec) {
-                    timed_out = true;
-                    socket.cancel();
-                }
-                });
-            };
-
-        reset_timer();
-
-        while (keep_alive && !timed_out) {
+        while (keep_alive) {
             beast::error_code ec;
             req = {};
 
-            co_await http::async_read(socket, buffer, req, net::redirect_error(net::use_awaitable, ec));
+            co_await http::async_read(socket, buffer, req, net::cancel_after(keep_alive_timeout_, net::redirect_error(net::use_awaitable, ec)));
 
-            if (ec == http::error::end_of_stream) {
+            if (ec == http::error::end_of_stream)
                 break;
-            }
+
             if (ec) {
-                if (ec == net::error::operation_aborted) {
+                if (ec == net::error::operation_aborted)
                     break;
-                }
+
                 throw boost::system::system_error(ec);
             }
 
-            reset_timer();
-
-            total_requests_++;
+            total_requests_.fetch_add(1, std::memory_order_relaxed);
             keep_alive = req.keep_alive();
 
             res = {};
@@ -307,6 +282,11 @@ net::awaitable<void> brazier::HttpServer::handle_connection(tcp::socket socket) 
             res.set(http::field::server, "brazier");
 
             co_await router_.handle_request(req, res);
+            if (shutting_down_.load(std::memory_order_acquire)) {
+                keep_alive = false;
+                res.keep_alive(false);
+                res.set(http::field::connection, "close");
+            }
 
             if (res.body().empty() && res.count(http::field::content_length) == 0) {
                 res.content_length(0);
@@ -316,17 +296,13 @@ net::awaitable<void> brazier::HttpServer::handle_connection(tcp::socket socket) 
             }
 
             res.prepare_payload();
-
             co_await http::async_write(socket, res, net::use_awaitable);
 
             buffer.consume(buffer.size());
 
-            if (!keep_alive) {
+            if (!keep_alive)
                 break;
-            }
         }
-
-        idle_timer.cancel();
 
         beast::error_code ec;
         socket.shutdown(tcp::socket::shutdown_send, ec);
@@ -339,20 +315,116 @@ net::awaitable<void> brazier::HttpServer::handle_connection(tcp::socket socket) 
         Logger::log("Unknown connection error", "ERROR");
     }
 
-    connection_count_--;
     co_return;
 }
 
-/**
- * @brief Accepts incoming HTTP connections and starts their handlers.
- * @return Awaitable that completes when the accept loop exits.
- *
- * Repeatedly accepts sockets from the HTTP acceptor and schedules each
- * connection handler on the server I/O context as a detached coroutine.
- */
-net::awaitable<void> brazier::HttpServer::accept_loop() {
+net::awaitable<void> brazier::HttpServer::accept_loop(tcp::acceptor& acceptor) {
     for (;;) {
-        tcp::socket socket = co_await acceptor_.async_accept(net::use_awaitable);
-        net::co_spawn(io_, handle_connection(std::move(socket)), net::detached);
+        if (shutting_down_.load(std::memory_order_acquire)) 
+            co_return;
+
+        beast::error_code ec;
+        tcp::socket socket(acceptor.get_executor());
+        co_await acceptor.async_accept(socket, net::redirect_error(net::use_awaitable, ec));
+
+        if (ec) {
+            if (ec == net::error::operation_aborted || shutting_down_.load(std::memory_order_acquire)) 
+                co_return;
+
+            Logger::log("Accept error: " + ec.message(), "ERROR");
+
+            continue;
+        }
+
+        if (shutting_down_.load(std::memory_order_acquire))
+            co_return;
+
+        std::uint64_t cur = connection_count_.load(std::memory_order_relaxed);
+        bool reserved = false;
+
+        do {
+            if (cur >= max_connections_) 
+                break;
+
+            reserved = connection_count_.compare_exchange_weak(cur, cur + 1, std::memory_order_acq_rel, std::memory_order_relaxed);
+
+        } while (!reserved);
+
+        if (!reserved) {
+            boost::system::error_code ignore;
+            socket.close(ignore);
+
+            continue;
+        }
+
+        try {
+            net::co_spawn(acceptor.get_executor(), handle_connection(std::move(socket)), net::detached);
+        } 
+        catch (...) {
+            connection_count_.fetch_sub(1, std::memory_order_acq_rel);
+
+            throw;
+        }
+    }
+}
+
+net::awaitable<void> brazier::HttpServer::accept_and_dispatch(tcp::acceptor& acceptor, int worker_begin) {
+    const int worker_count = static_cast<int>(io_contexts_.size()) - worker_begin;
+
+    if (worker_count <= 0)
+        co_return;
+
+    int next = 0;
+
+    for (;;) {
+        if (shutting_down_.load(std::memory_order_acquire)) 
+            co_return;
+
+        const int idx = worker_begin + (next++ % worker_count);
+
+        tcp::socket socket(*io_contexts_[idx]);
+
+        beast::error_code ec;
+        co_await acceptor.async_accept(socket, net::redirect_error(net::use_awaitable, ec));
+
+        if (ec) {
+            if (ec == net::error::operation_aborted || shutting_down_.load(std::memory_order_acquire)) 
+                co_return;
+
+            Logger::log("Accept error: " + ec.message(), "ERROR");
+
+            continue;
+        }
+
+        if (shutting_down_.load(std::memory_order_acquire))
+            co_return;
+
+        std::uint64_t cur = connection_count_.load(std::memory_order_relaxed);
+        bool reserved = false;
+
+        do {
+            if (cur >= max_connections_) 
+                break;
+
+            reserved = connection_count_.compare_exchange_weak(cur, cur + 1, std::memory_order_acq_rel, std::memory_order_relaxed);
+        } while (!reserved);
+
+        if (!reserved) {
+            boost::system::error_code ignore;
+            socket.close(ignore);
+
+            continue;
+        }
+        try {
+            net::co_spawn(*io_contexts_[idx], handle_connection(std::move(socket)), net::detached);
+        }
+        catch (const std::exception& e) {
+            connection_count_.fetch_sub(1, std::memory_order_acq_rel);
+            Logger::log("Coroutine spawn error: " + std::string(e.what()), "ERROR");
+        }
+        catch (...) {
+            connection_count_.fetch_sub(1, std::memory_order_acq_rel);
+            Logger::log("Unknown coroutine spawn error", "ERROR");
+        }
     }
 }
