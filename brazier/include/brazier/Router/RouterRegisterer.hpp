@@ -36,7 +36,7 @@ namespace brazier {
      * @def CORS(path, controller)
      */
     #define CORS(path, controller) \
-            brazier::RouteDefinition{OPTIONS, path, [controller](const Request& req, Response& res, const Params& params) -> boost::asio::awaitable<void> { \
+            brazier::RouteDefinition{brazier::OPTIONS, path, [controller](const Request& req, Response& res, const Params& params) -> boost::asio::awaitable<void> { \
                 controller->setCors(req, res); \
                 co_return; \
             }}
