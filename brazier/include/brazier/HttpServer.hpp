@@ -102,6 +102,7 @@ namespace brazier {
          * receive incoming client connections on the configured endpoint(s).
          */
         void open_listeners();
+
         /**
          * @brief Initializes the resources used to manage client connections.
          *
@@ -217,12 +218,7 @@ namespace brazier {
              * @param mutex Mutex protecting the associated condition variable.
              * @param cv Condition variable notified when the slot is released.
              */
-            explicit ConnectionSlotGuard(
-                std::atomic<std::uint64_t>& counter,
-                std::mutex& mutex,
-                std::condition_variable& cv) noexcept
-                : counter_(counter), mutex_(mutex), cv_(cv) {
-            }
+            explicit ConnectionSlotGuard(std::atomic<std::uint64_t>& counter, std::mutex& mutex, std::condition_variable& cv) noexcept : counter_(counter), mutex_(mutex), cv_(cv) {}
 
             /**
              * @brief Releases the reserved connection slot and wakes shutdown waiters.

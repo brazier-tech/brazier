@@ -24,6 +24,7 @@ namespace brazier {
             return false;
 
         Logger::log("HTTPS server initialized on " + host_ + ":" + std::to_string(port_) + " [TLS]", "SUCCESS");
+       
         return true;
     }
 
@@ -178,12 +179,8 @@ namespace brazier {
             max_header_size_ = compute_max_header_size(ram_mb, max_connections_);
         }
 
-        Logger::log(std::string(testing_mode ? "[TESTING] " : "") +
-            "Final HTTPS limits: max_connections=" + std::to_string(max_connections_) +
-            ", max_body=" + std::to_string(max_body_size_ / 1024) + "KB" +
-            ", max_header=" + std::to_string(max_header_size_ / 1024) + "KB" +
-            " (RAM=" + std::to_string(ram_mb) + "MB)",
-            testing_mode ? "WARNING" : "INFO");
+        Logger::log(std::string(testing_mode ? "[TESTING] " : "") +"Final HTTPS limits: max_connections=" + std::to_string(max_connections_) +", max_body=" + std::to_string(max_body_size_ / 1024) 
+            + "KB" +", max_header=" + std::to_string(max_header_size_ / 1024) + "KB" +" (RAM=" + std::to_string(ram_mb) + "MB)",testing_mode ? "WARNING" : "INFO");
     }
 
 }
