@@ -100,13 +100,5 @@ namespace brazier {
 
         /** @brief Closes the socket and discards buffered data. */
         void close() noexcept;
-
-        /** @brief Implementation of connect(), executed on ex_. */
-        awaitable<void> connect_impl();
-
-        awaitable<void> send_raw_impl(std::string data);
-
-        awaitable<http::response<http::string_body>>
-        read_response_impl();
     };
 }
