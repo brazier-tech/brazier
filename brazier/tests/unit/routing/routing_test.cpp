@@ -98,9 +98,9 @@ brazier::Router BuildHttpRoutingTestRouter() {
     auto test_controller = std::make_shared<TestController>();
 
     router << R(GET, "/test", test_controller, show)
-        << R(GET, "/test/json", test_controller, json_response)
-        << R(POST, "/test/echo", test_controller, echo_post)
-        << R(GET, "/test/worker-recovery", test_controller, worker_recovery);
+           << R(GET, "/test/json", test_controller, json_response)
+           << R(POST, "/test/echo", test_controller, echo_post)
+           << R(GET, "/test/worker-recovery", test_controller, worker_recovery);
 
     return router;
 }
@@ -176,10 +176,11 @@ TEST(RouterIsolationTest, RouteCollectionsAreIndependent) {
         auto result = boost::asio::co_spawn(io, router.handle_request(request, response), boost::asio::use_future);
 
         io.run();
+
         result.get();
 
         return std::make_pair(response.result_int(), response.body());
-        };
+    };
 
     EXPECT_EQ(dispatch(router_a, "/a"), std::make_pair(200, std::string("route A")));
     EXPECT_EQ(dispatch(router_a, "/b").first, 404);
@@ -225,7 +226,7 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
         catch (const std::exception& e) {
             brazier::Logger::log("Isolated HTTP test server error: " + std::string(e.what()), "ERROR");
         }
-        });
+    });
 
     bool ready = false;
     for (int attempt = 0; attempt < 30 && !ready; ++attempt) {
@@ -252,16 +253,16 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
 
     const auto server_a_route = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
         co_return co_await client.get(server_a_url + "/test");
-        });
+    });
     const auto server_a_other_route = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
         co_return co_await client.get(server_a_url + "/isolated");
-        });
+    });
     const auto server_b_route = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
         co_return co_await client.get(server_b_url + "/isolated");
-        });
+    });
     const auto server_b_other_route = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
         co_return co_await client.get(server_b_url + "/test");
-        });
+    });
 
     EXPECT_EQ(server_a_route.result_int(), 200);
     EXPECT_EQ(server_a_other_route.result_int(), 404);
@@ -277,7 +278,7 @@ TEST_F(RoutingTest, WorkerResumesAfterHandlerExceptions) {
 
     auto response = RunAsync([&]() -> net::awaitable<Response> {
         co_return co_await client.get(url);
-        });
+    });
 
     EXPECT_EQ(response.result(), http::status::ok);
     EXPECT_EQ(response.body(), "worker resumed");
@@ -295,7 +296,7 @@ TEST_F(RoutingTest, AddRouteAndGet) {
     try {
         auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
             co_return co_await client.get(base_url + "/test");
-            });
+        });
 
         EXPECT_EQ(response.result_int(), 200);
         EXPECT_EQ(response.body(), "TestController show method called");
@@ -318,7 +319,7 @@ TEST_F(RoutingTest, JsonResponse) {
     try {
         auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
             co_return co_await client.get(base_url + "/test/json");
-            });
+        });
 
         EXPECT_EQ(response.result_int(), 200);
         EXPECT_EQ(response[boost::beast::http::field::content_type], "application/json");
@@ -350,7 +351,7 @@ TEST_F(RoutingTest, PostWithBody) {
     try {
         auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
             co_return co_await client.post(base_url + "/test/echo", request_body);
-            });
+        });
 
         EXPECT_EQ(response.result_int(), 200);
         EXPECT_EQ(response[boost::beast::http::field::content_type], "application/json");
@@ -378,7 +379,7 @@ TEST_F(RoutingTest, NotFound) {
     try {
         auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
             co_return co_await client.get(base_url + "/nonexistent");
-            });
+        });
 
         EXPECT_EQ(response.result_int(), 404);
     }
@@ -401,7 +402,7 @@ TEST_F(RoutingTest, ResponseTime) {
     try {
         auto response = RunAsync([&]() -> boost::asio::awaitable<brazier::Response> {
             co_return co_await client.get(base_url + "/test");
-            });
+        });
 
         auto end = std::chrono::steady_clock::now();
         auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);

@@ -31,7 +31,7 @@ net::awaitable<void> brazier::HttpsServer::handle_connection(tcp::socket socket)
                     beast::error_code ignore;
                     stream.next_layer().close(ignore);
                 }
-                });
+            });
 
             beast::error_code hs_ec;
             co_await stream.async_handshake(ssl::stream_base::server, net::redirect_error(net::use_awaitable, hs_ec));
@@ -64,8 +64,8 @@ net::awaitable<void> brazier::HttpsServer::handle_connection(tcp::socket socket)
                     beast::error_code ignore;
                     stream.next_layer().close(ignore);
                 }
-                });
-            };
+            });
+        };
 
         reset_timer();
 
@@ -192,7 +192,7 @@ net::awaitable<void> brazier::HttpsServer::handle_connection(tcp::socket socket)
                     beast::error_code ignore;
                     stream.next_layer().close(ignore);
                 }
-                });
+            });
 
             beast::error_code sd_ec;
             co_await stream.async_shutdown(net::redirect_error(net::use_awaitable, sd_ec));

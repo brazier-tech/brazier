@@ -10,20 +10,20 @@
 
 namespace brazier {
 
-    brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port) : port_(port), host_(host) {}
+    HttpServer::HttpServer(const std::string& host, std::uint16_t port) : port_(port), host_(host) {}
 
-    void brazier::HttpServer::setRouter(Router router) {router_ = std::move(router);}
+    void HttpServer::setRouter(Router router) {router_ = std::move(router);}
 
-    void brazier::HttpServer::prepare_protocol(){}
+    void HttpServer::prepare_protocol(){}
 
     const char* HttpServer::protocol_name() const noexcept
     {
         return "HTTP";
     }
 
-    brazier::HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes) : port_(port), host_(host), router_(std::move(routes)) {}
+    HttpServer::HttpServer(const std::string& host, std::uint16_t port, Router routes) : port_(port), host_(host), router_(std::move(routes)) {}
 
-    void brazier::HttpServer::open_listeners() {
+    void HttpServer::open_listeners() {
         const tcp::endpoint endpoint(net::ip::make_address(host_), port_);
         std::size_t count = platform::has_reuse_port() ? io_contexts_.size() : 1;
 
@@ -71,7 +71,7 @@ namespace brazier {
         }
     }
 
-    bool brazier::HttpServer::initialize() {
+    bool HttpServer::initialize() {
         try {
             Logger::init("debug.log");
             Logger::registerSignalHandlers();
@@ -82,7 +82,7 @@ namespace brazier {
                 if (name == "default")
                     continue;
 
-                auto driver = std::make_shared<brazier::FileDriver>();
+                auto driver = std::make_shared<FileDriver>();
 
                 driver->setRootPath(cfg.value("root", "./"));
                 driver->initAsync();
@@ -98,10 +98,7 @@ namespace brazier {
 
             max_connections_ = ConfigManager::getGlobal().get("protocol.max_connections", 10000);
 
-           
             prepare_protocol();
-
-           
 
             const std::size_t io_count = platform::get_thread_count();
 
@@ -119,9 +116,8 @@ namespace brazier {
 
             initializeConnections();
 
-            Logger::log(
-                std::string(protocol_name()) + " Server initialized on " + host_ + ":" + std::to_string(port_) + " [io_contexts=" + std::to_string(io_count) +
-                ", acceptors=" + std::to_string(acceptors_.size()) + ", dispatch=" + (acceptors_.size() == 1 ? "round-robin" : "SO_REUSEPORT") + "]", "SUCCESS");
+            Logger::log(std::string(protocol_name()) + " Server initialized on " + host_ + ":" + std::to_string(port_) 
+                        + " [io_contexts=" + std::to_string(io_count) +", acceptors=" + std::to_string(acceptors_.size()) + ", dispatch=" + (acceptors_.size() == 1 ? "round-robin" : "SO_REUSEPORT") + "]", "SUCCESS");
 
             return true;
         }
@@ -132,7 +128,7 @@ namespace brazier {
         }
     }
 
-    void brazier::HttpServer::run() {
+    void HttpServer::run() {
         try {
             const int io_count = static_cast<int>(io_contexts_.size());
             const bool split_accept = acceptors_.size() == 1;
@@ -191,14 +187,14 @@ namespace brazier {
                     boost::system::error_code ec;
                     acceptors_[i]->close(ec);
                     accept_operation_finished();
-                    });
+                });
             }
 
             {
                 std::unique_lock<std::mutex> lock(shutdown_mutex_);
                 const bool drained = shutdown_cv_.wait_for(lock, std::chrono::seconds(10), [this] {
                     return pending_accept_operations_ == 0 && connection_count_.load(std::memory_order_acquire) == 0;
-                    });
+                });
 
                 if (!drained)
                     Logger::log("Graceful shutdown timeout: " + std::to_string(connection_count_.load()) + " active connections, " + std::to_string(pending_accept_operations_) + " outstanding accept operations", "WARNING");
@@ -223,14 +219,14 @@ namespace brazier {
         }
     }
 
-    void brazier::HttpServer::accept_operation_finished() {
+    void HttpServer::accept_operation_finished() {
         std::lock_guard<std::mutex> lock(shutdown_mutex_);
 
         if (--pending_accept_operations_ == 0)
             shutdown_cv_.notify_all();
     }
 
-    void brazier::HttpServer::stop() {
+    void HttpServer::stop() {
         if (shutting_down_.exchange(true, std::memory_order_acq_rel)) {
             Logger::log(
                 std::string(protocol_name()) + " Server stop() ignored (already stopping/stopped)", "INFO");
@@ -248,10 +244,10 @@ namespace brazier {
         stats_cv_.notify_one();
     }
 
-    std::uint16_t brazier::HttpServer::getPort() const { return port_; }
-    const std::string& brazier::HttpServer::getHost() const { return host_; }
+    std::uint16_t HttpServer::getPort() const { return port_; }
+    const std::string& HttpServer::getHost() const { return host_; }
 
-    void brazier::HttpServer::initializeConnections() {
+    void HttpServer::initializeConnections() {
         try {
             std::string nosql_host = ConfigManager::getGlobal().get("nosql.host", "127.0.0.1");
             int nosql_port = ConfigManager::getGlobal().get("nosql.port", 6379);
@@ -273,7 +269,7 @@ namespace brazier {
         }
     }
 
-    net::awaitable<void> brazier::HttpServer::handle_connection(tcp::socket socket) {
+    net::awaitable<void> HttpServer::handle_connection(tcp::socket socket) {
 
         ConnectionSlotGuard slot_guard(connection_count_, shutdown_mutex_, shutdown_cv_);
 
@@ -312,6 +308,7 @@ namespace brazier {
                 res.set(http::field::server, "brazier");
 
                 co_await router_.handle_request(req, res);
+
                 if (shutting_down_.load(std::memory_order_acquire)) {
                     keep_alive = false;
                     res.keep_alive(false);
@@ -326,6 +323,7 @@ namespace brazier {
                 }
 
                 res.prepare_payload();
+
                 co_await http::async_write(socket, res, net::use_awaitable);
 
                 buffer.consume(buffer.size());
@@ -348,7 +346,7 @@ namespace brazier {
         co_return;
     }
 
-    net::awaitable<void> brazier::HttpServer::accept_loop(tcp::acceptor& acceptor) {
+    net::awaitable<void> HttpServer::accept_loop(tcp::acceptor& acceptor) {
         for (;;) {
             if (shutting_down_.load(std::memory_order_acquire))
                 co_return;
@@ -398,7 +396,7 @@ namespace brazier {
         }
     }
 
-    net::awaitable<void> brazier::HttpServer::accept_and_dispatch(tcp::acceptor& acceptor, int worker_begin) {
+    net::awaitable<void> HttpServer::accept_and_dispatch(tcp::acceptor& acceptor, int worker_begin) {
         const int worker_count = static_cast<int>(io_contexts_.size()) - worker_begin;
 
         if (worker_count <= 0)

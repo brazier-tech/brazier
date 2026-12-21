@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "HttpServer.hpp"
+
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/beast/version.hpp>
@@ -29,13 +29,14 @@
 #include <openssl/pem.h>
 
 #include <atomic>
-#include <cstdint>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -50,29 +51,62 @@
 #include "Engine.hpp"
 #include "Filesystem/Filesystem.hpp"
 #include "vendor/ConfigManager.hpp"
+#include "HttpServer.hpp"
+
 
 namespace beast = boost::beast;
 namespace http = beast::http;
-namespace net = boost::asio;
-namespace ssl = boost::asio::ssl;
-using tcp = net::ip::tcp;
-using namespace std::chrono_literals;
 
 namespace brazier {
 
-    /** @brief Asynchronous HTTPS server with configurable TLS and HTTP routing. */
+    /**
+     * @brief Asynchronous HTTPS server with configurable TLS and HTTP routing.
+     *
+     * HttpsServer derives from HttpServer and adds TLS configuration,
+     * certificate management, HTTPS listeners, and encrypted connection
+     * handling. The common server interface is provided by the base class.
+     *
+     * @details The HTTPS implementation manages its TLS context and HTTPS
+     * acceptors, performs TLS handshakes for accepted sockets, and forwards
+     * decrypted HTTP requests to the configured router. Its constructors
+     * initialize the HttpServer base without creating a plaintext HTTP
+     * listener, leaving listener creation to the HTTPS implementation.
+     */
     class HttpsServer : public HttpServer {
     public:
-        /** @brief TLS settings used to configure the HTTPS listener. */
+        /**
+         * @brief TLS settings used to configure the HTTPS listener.
+         *
+         * Settings can be supplied by the caller or loaded from the global
+         * configuration. Certificate material can be provided through PEM
+         * files or through the in-memory PEM fields.
+         */
         struct TlsConfig {
+            /** @brief Path to the PEM certificate chain file. */
             std::string cert_file;
+
+            /** @brief Path to the PEM private key file. */
             std::string key_file;
+
+            /** @brief Path to the CA file used to verify client certificates. */
             std::string ca_file;
+
+            /** @brief In-memory PEM certificate chain; used instead of cert_file when set with key_pem. */
             std::string cert_pem;
+
+            /** @brief In-memory PEM private key paired with cert_pem. */
             std::string key_pem;
+
+            /** @brief OpenSSL SSL_CONF commands and optional values applied to the server context. */
             std::vector<std::pair<std::string, std::string>> conf;
+
+            /** @brief Whether a client certificate is required during the TLS handshake. */
             bool require_client_cert = false;
+
+            /** @brief Whether a presented client certificate must be verified. */
             bool verify_client_cert = false;
+
+            /** @brief Maximum time allowed for a TLS handshake. */
             std::chrono::seconds handshake_timeout{ 15 };
         };
 

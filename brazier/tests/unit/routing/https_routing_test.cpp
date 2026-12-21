@@ -93,10 +93,10 @@ brazier::Router BuildHttpsRoutingTestRouter() {
     brazier::Router router;
     auto test_controller = std::make_shared<HttpsTestController>();
 
-    router << R(GET, "/test", test_controller, show)
-        << R(GET, "/test/json", test_controller, json_response)
-        << R(POST, "/test/echo", test_controller, echo_post)
-        << R(GET, "/test/worker-recovery", test_controller, worker_recovery);
+   router << R(GET, "/test", test_controller, show)
+          << R(GET, "/test/json", test_controller, json_response)
+          << R(POST, "/test/echo", test_controller, echo_post)
+          << R(GET, "/test/worker-recovery", test_controller, worker_recovery);
 
     return router;
 }
@@ -208,7 +208,7 @@ TEST_F(HttpsRoutingTest, WorkerResumesAfterHandlerException) {
     auto client = MakeClient();
     auto response = RunAsync([&]() -> net::awaitable<Response> {
         co_return co_await client.get(BaseUrl() + "/test/worker-recovery");
-        });
+    });
 
     EXPECT_EQ(response.result(), http::status::ok);
     EXPECT_EQ(response.body(), "worker resumed");
@@ -255,9 +255,9 @@ TEST_F(HttpsRoutingTest, PostWithBody) {
     auto client = MakeClient();
 
     nlohmann::json request_body = {
-        { "name",  "Test User" },
-        { "age",   25 },
-        { "email", "test@example.com" }
+        {"name",  "Test User"},
+        {"age",   25},
+        {"email", "test@example.com"}
     };
 
     try {
