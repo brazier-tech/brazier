@@ -59,6 +59,9 @@ namespace {
 
 using json = nlohmann::json;
 
+bool kStartHttpServer = true;
+bool kStartHttpsServer = false;
+
 int main(int argc, char** argv) {
     setlocale(LC_ALL, ".ACP");
 
