@@ -12,9 +12,12 @@ namespace brazier {
 
     HttpServer::HttpServer(const std::string& host, std::uint16_t port) : port_(port), host_(host) {}
 
-    void HttpServer::setRouter(Router router) {router_ = std::move(router);}
+    void HttpServer::setRouter(Router router) { router_ = std::move(router); }
 
-    void HttpServer::prepare_protocol(){}
+    void HttpServer::prepare_protocol() {
+        load_common_config_from_global();
+        load_limits_from_config();
+    }
 
     const char* HttpServer::protocol_name() const noexcept
     {
@@ -94,9 +97,6 @@ namespace brazier {
             if (StorageManager::getInstance().hasDriver(def)) {
                 StorageManager::getInstance().setDefaultDriver(def);
             }
-            keep_alive_timeout_ = std::chrono::seconds(ConfigManager::getGlobal().get("protocol.keep_alive_timeout", 60));
-
-            max_connections_ = ConfigManager::getGlobal().get("protocol.max_connections", 10000);
 
             prepare_protocol();
 
@@ -116,8 +116,8 @@ namespace brazier {
 
             initializeConnections();
 
-            Logger::log(std::string(protocol_name()) + " Server initialized on " + host_ + ":" + std::to_string(port_) 
-                        + " [io_contexts=" + std::to_string(io_count) +", acceptors=" + std::to_string(acceptors_.size()) + ", dispatch=" + (acceptors_.size() == 1 ? "round-robin" : "SO_REUSEPORT") + "]", "SUCCESS");
+            Logger::log(std::string(protocol_name()) + " Server initialized on " + host_ + ":" + std::to_string(port_)
+                + " [io_contexts=" + std::to_string(io_count) + ", acceptors=" + std::to_string(acceptors_.size()) + ", dispatch=" + (acceptors_.size() == 1 ? "round-robin" : "SO_REUSEPORT") + "]", "SUCCESS");
 
             return true;
         }
@@ -141,14 +141,14 @@ namespace brazier {
 
                 net::co_spawn(*io_contexts_[i], std::move(loop), [this](std::exception_ptr error) {
                     if (error)
-                        Logger::log("HTTP accept loop terminated with an exception", "ERROR");
+                        Logger::log(std::string(protocol_name()) + " accept loop terminated with an exception", "ERROR");
 
                     accept_operation_finished();
                     });
             }
 
             for (auto& io : io_contexts_) {
-                threads_.emplace_back([io_ptr = io.get()] {
+                threads_.emplace_back([this, io_ptr = io.get()] {
                     Engine::init(*io_ptr);
 
                     for (;;) {
@@ -158,10 +158,10 @@ namespace brazier {
                             return;
                         }
                         catch (const std::exception& e) {
-                            Logger::log("HTTP handler exception: " + std::string(e.what()), "ERROR");
+                            Logger::log(std::string(protocol_name()) + " handler exception: " + std::string(e.what()), "ERROR");
                         }
                         catch (...) {
-                            Logger::log("Unknown HTTP handler exception", "ERROR");
+                            Logger::log(std::string(protocol_name()) + " unknown handler exception", "ERROR");
                         }
                     }
                     });
@@ -187,14 +187,14 @@ namespace brazier {
                     boost::system::error_code ec;
                     acceptors_[i]->close(ec);
                     accept_operation_finished();
-                });
+                    });
             }
 
             {
                 std::unique_lock<std::mutex> lock(shutdown_mutex_);
                 const bool drained = shutdown_cv_.wait_for(lock, std::chrono::seconds(10), [this] {
                     return pending_accept_operations_ == 0 && connection_count_.load(std::memory_order_acquire) == 0;
-                });
+                    });
 
                 if (!drained)
                     Logger::log("Graceful shutdown timeout: " + std::to_string(connection_count_.load()) + " active connections, " + std::to_string(pending_accept_operations_) + " outstanding accept operations", "WARNING");
@@ -210,7 +210,7 @@ namespace brazier {
                 if (t.joinable())
                     t.join();
 
-            Logger::log(std::string(protocol_name()) + " Server stopped","INFO");
+            Logger::log(std::string(protocol_name()) + " Server stopped", "INFO");
         }
         catch (const std::exception& e) {
             Logger::log("Server run failed: " + std::string(e.what()), "ERROR");
@@ -234,7 +234,7 @@ namespace brazier {
             return;
         }
 
-        Logger::log(std::string(protocol_name()) +" Server stopping (graceful)...","INFO");
+        Logger::log(std::string(protocol_name()) + " Server stopping (graceful)...", "INFO");
 
         {
             std::lock_guard<std::mutex> lock(stats_mutex_);
@@ -270,80 +270,135 @@ namespace brazier {
     }
 
     net::awaitable<void> HttpServer::handle_connection(tcp::socket socket) {
-
         ConnectionSlotGuard slot_guard(connection_count_, shutdown_mutex_, shutdown_cv_);
 
         try {
-            http::request<http::string_body> req;
-            http::response<http::string_body> res;
-            beast::flat_buffer buffer;
-            bool keep_alive = true;
-
             socket.set_option(tcp::no_delay(true));
             socket.set_option(boost::asio::socket_base::keep_alive(true));
 
-            while (keep_alive) {
-                beast::error_code ec;
-                req = {};
+            co_await serve_client(std::move(socket));
+        }
+        catch (const boost::system::system_error& e) {
+            auto code = e.code();
 
-                co_await http::async_read(socket, buffer, req, net::cancel_after(keep_alive_timeout_, net::redirect_error(net::use_awaitable, ec)));
-
-                if (ec == http::error::end_of_stream)
-                    break;
-
-                if (ec) {
-                    if (ec == net::error::operation_aborted)
-                        break;
-
-                    throw boost::system::system_error(ec);
-                }
-
-                total_requests_.fetch_add(1, std::memory_order_relaxed);
-                keep_alive = req.keep_alive();
-
-                res = {};
-                res.version(req.version());
-                res.keep_alive(keep_alive);
-                res.set(http::field::connection, keep_alive ? "keep-alive" : "close");
-                res.set(http::field::server, "brazier");
-
-                co_await router_.handle_request(req, res);
-
-                if (shutting_down_.load(std::memory_order_acquire)) {
-                    keep_alive = false;
-                    res.keep_alive(false);
-                    res.set(http::field::connection, "close");
-                }
-
-                if (res.body().empty() && res.count(http::field::content_length) == 0) {
-                    res.content_length(0);
-                }
-                else if (!res.body().empty() && res.count(http::field::content_length) == 0) {
-                    res.content_length(res.body().size());
-                }
-
-                res.prepare_payload();
-
-                co_await http::async_write(socket, res, net::use_awaitable);
-
-                buffer.consume(buffer.size());
-
-                if (!keep_alive)
-                    break;
+            if (code != net::error::connection_reset && code != net::error::connection_aborted &&
+                code != net::error::eof && code != net::error::operation_aborted &&
+                code != net::error::broken_pipe) {
+                Logger::log(std::string(protocol_name()) + " connection error: " + std::string(e.what()), "ERROR");
             }
-
-            beast::error_code ec;
-            socket.shutdown(tcp::socket::shutdown_send, ec);
-            socket.close(ec);
         }
         catch (const std::exception& e) {
-            Logger::log("Connection error: " + std::string(e.what()), "ERROR");
+            Logger::log(std::string(protocol_name()) + " connection error: " + std::string(e.what()), "ERROR");
         }
         catch (...) {
-            Logger::log("Unknown connection error", "ERROR");
+            Logger::log(std::string(protocol_name()) + " unknown connection error", "ERROR");
         }
 
         co_return;
+    }
+
+    net::awaitable<void> HttpServer::serve_client(tcp::socket socket) {
+        co_await process_requests(socket);
+
+        beast::error_code ec;
+        socket.shutdown(tcp::socket::shutdown_send, ec);
+        socket.close(ec);
+    }
+
+    void HttpServer::load_common_config_from_global() {
+        keep_alive_timeout_ = std::chrono::seconds(ConfigManager::getGlobal().get("protocol.keep_alive_timeout", 60));
+        server_name_ = ConfigManager::getGlobal().get("protocol.server_name", std::string("brazier"));
+    }
+
+    void HttpServer::load_limits_from_config() {
+        const int ram_mb = platform::get_system_memory_mb();
+
+        const int testing_conn = ConfigManager::getGlobal().get("protocol.max_connections_testing", 0);
+        const int testing_body = ConfigManager::getGlobal().get("protocol.max_body_size_testing", 0);
+        const int testing_hdr = ConfigManager::getGlobal().get("protocol.max_header_size_testing", 0);
+
+        const bool testing_mode = testing_conn > 0 || testing_body > 0 || testing_hdr > 0;
+
+        if (testing_conn > 0) {
+            max_connections_ = testing_conn;
+        }
+        else if (int value = ConfigManager::getGlobal().get("protocol.max_connections", 0); value > 0) {
+            max_connections_ = value;
+        }
+        else {
+            const int fd_limit = platform::get_fd_limit();
+            max_connections_ = fd_limit * 8 / 10;
+        }
+
+        if (testing_body > 0) {
+            max_body_size_ = testing_body;
+        }
+        else if (int value = ConfigManager::getGlobal().get("protocol.max_body_size", 0); value > 0) {
+            max_body_size_ = value;
+        }
+        else {
+            max_body_size_ = compute_max_body_size(ram_mb, max_connections_);
+        }
+
+        if (testing_hdr > 0) {
+            max_header_size_ = testing_hdr;
+        }
+        else if (int value = ConfigManager::getGlobal().get("protocol.max_header_size", 0); value > 0) {
+            max_header_size_ = value;
+        }
+        else {
+            max_header_size_ = compute_max_header_size(ram_mb, max_connections_);
+        }
+
+        Logger::log(std::string(testing_mode ? "[TESTING] " : "") +
+            std::string(protocol_name()) +
+            " limits: max_connections=" + std::to_string(max_connections_) +
+            ", max_body=" + std::to_string(max_body_size_ / 1024) + "KB" +
+            ", max_header=" + std::to_string(max_header_size_ / 1024) + "KB" +
+            " (RAM=" + std::to_string(ram_mb) + "MB)",
+            testing_mode ? "WARNING" : "INFO");
+    }
+
+    int HttpServer::compute_max_body_size(int ram_mb, std::uint64_t max_conn) {
+        constexpr int kBodyRamBudgetPct = 25;
+        constexpr int kMinBody = 64 * 1024;
+        constexpr int kMaxBodyCap = 16 * 1024 * 1024;
+
+        if (max_conn == 0)
+            max_conn = 1;
+
+        const std::int64_t ram_bytes = static_cast<std::int64_t>(ram_mb) * 1024 * 1024;
+        const std::int64_t budget = ram_bytes * kBodyRamBudgetPct / 100;
+        const std::int64_t per_conn = budget / static_cast<std::int64_t>(max_conn);
+
+        if (per_conn < kMinBody)
+            return kMinBody;
+
+        if (per_conn > kMaxBodyCap)
+            return kMaxBodyCap;
+
+        return static_cast<int>(per_conn);
+    }
+
+    int HttpServer::compute_max_header_size(int ram_mb, std::uint64_t max_conn) {
+        constexpr int kHeaderRamBudgetPct = 1;
+        constexpr int kMinHeader = 4 * 1024;
+        constexpr int kMaxHeaderCap = 32 * 1024;
+
+        if (max_conn == 0)
+            max_conn = 1;
+
+        const std::int64_t ram_bytes = static_cast<std::int64_t>(ram_mb) * 1024 * 1024;
+        const std::int64_t budget = ram_bytes * kHeaderRamBudgetPct / 100;
+        const std::int64_t per_conn = budget / static_cast<std::int64_t>(max_conn);
+
+        if (per_conn < kMinHeader)
+            return kMinHeader;
+
+        if (per_conn > kMaxHeaderCap)
+            return kMaxHeaderCap;
+
+        return static_cast<int>(per_conn);
     }
 
     net::awaitable<void> HttpServer::accept_loop(tcp::acceptor& acceptor) {

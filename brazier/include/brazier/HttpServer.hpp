@@ -23,6 +23,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <thread>
 #include <vector>
 #include <memory>
@@ -86,6 +87,36 @@ namespace brazier {
         /** @brief Worker threads executing io_context::run(). */
         std::vector<std::thread> threads_;
 
+        /** @brief Mutex used while waiting for active connections to drain. */
+        std::mutex shutdown_mutex_;
+
+        /** @brief Notifies shutdown when active connections have drained. */
+        std::condition_variable shutdown_cv_;
+
+        /** @brief Number of currently active client connections. */
+        std::atomic<std::uint64_t> connection_count_{ 0 };
+
+        /** @brief Number of successfully parsed requests since start. */
+        std::atomic<std::uint64_t> total_requests_{ 0 };
+
+        /** @brief Router used to dispatch incoming HTTP requests. */
+        Router router_;
+
+        /** @brief Set once stop() has begun shutting down the server. */
+        std::atomic<bool> shutting_down_{ false };
+
+        /** @brief Maximum number of simultaneous client connections. */
+        std::uint64_t max_connections_ = 10000;
+
+        /** @brief Idle timeout applied to keep-alive connections. */
+        std::chrono::seconds keep_alive_timeout_{ 60 };
+
+        /** @brief TCP port the server binds to. */
+        std::uint16_t port_;
+
+        /** @brief Host/address the server binds to. */
+        std::string host_;
+
         /**
          * @brief Marks one asynchronous accept operation as finished.
          *
@@ -137,69 +168,68 @@ namespace brazier {
          */
         net::awaitable<void> accept_and_dispatch(tcp::acceptor& acceptor, int worker_begin);
 
-    protected:
-
-        /** @brief Mutex used while waiting for active connections to drain. */
-        std::mutex shutdown_mutex_;
-
-        /** @brief Notifies shutdown when active connections have drained. */
-        std::condition_variable shutdown_cv_;
-
-        /** @brief Number of currently active client connections. */
-        std::atomic<std::uint64_t> connection_count_{ 0 };
-
-        /** @brief Number of successfully parsed requests since start. */
-        std::atomic<std::uint64_t> total_requests_{ 0 };
-
-        /** @brief Router used to dispatch incoming HTTP requests. */
-        Router router_;
-
-        /** @brief Set once stop() has begun shutting down the server. */
-        std::atomic<bool> shutting_down_{ false };
-
-        /** @brief Maximum number of simultaneous client connections. */
-        std::uint64_t max_connections_ = 10000;
-
-        /** @brief Idle timeout applied to keep-alive connections. */
-        std::chrono::seconds keep_alive_timeout_{ 60 };
-
-        /** @brief TCP port the server binds to. */
-        std::uint16_t port_;
-
-        /** @brief Host/address the server binds to. */
-        std::string host_;
-
-
-        /**
-         * @brief Prepares protocol-specific resources before opening listeners.
-         *
-         * Provides an initialization hook for protocol implementations derived
-         * from HttpServer. A derived server can use it to configure resources
-         * required by its protocol before the TCP listeners begin accepting
-         * connections. HttpsServer, for example, uses this stage to prepare
-         * its TLS configuration.
-         */
-        virtual void prepare_protocol();
-
-        /**
-         * @brief Returns the name of the protocol served by this instance.
-         * @return Null-terminated protocol name.
-         */
-        virtual const char* protocol_name() const noexcept;
         /**
          * @brief Handles one accepted client connection.
          *
-         * The method is a protocol-specific connection-handling hook. The base
-         * implementation handles a plain HTTP connection, while derived
-         * implementations can perform additional protocol setup (such as a
-         * TLS handshake) and then process the resulting HTTP traffic. It is
-         * invoked asynchronously by the server's connection-dispatch logic.
+         * Common connection-handling entry point shared by all protocols.
+         * Reserves an active-connection slot, applies TCP socket options
+         * (no-delay and keep-alive), and delegates the protocol-specific
+         * processing to serve_client(). All exceptions raised during
+         * handling are caught and logged using protocol_name() so that
+         * diagnostics correctly identify the protocol.
          *
          * @param socket TCP socket representing the accepted client connection.
          * @return Awaitable operation that completes when handling this
          *         connection has finished.
          */
-        virtual net::awaitable<void> handle_connection(tcp::socket socket);
+        net::awaitable<void> handle_connection(tcp::socket socket);
+
+        /**
+         * @brief Loads common HTTP/server settings from the global configuration.
+         *
+         * Reads shared settings that belong to the HTTP server layer, such as
+         * keep-alive timeout and the server header value. Protocol-specific
+         * settings (such as TLS options or HSTS) are loaded separately by
+         * derived classes in their prepare_protocol() overrides.
+         */
+        void load_common_config_from_global();
+
+        /**
+         * @brief Loads request-size limits or calculates suitable defaults.
+         *
+         * Updates the maximum accepted HTTP body and header sizes using the
+         * configured values when available. When limits need to be derived,
+         * the calculation helpers use system memory and the maximum
+         * simultaneous connection count. Testing overrides can force specific
+         * values for both the connection count and request-size limits.
+         */
+        void load_limits_from_config();
+
+        /**
+         * @brief Calculates the maximum allowed HTTP request-body size.
+         *
+         * Derives a per-request body limit from the available memory and the
+         * configured maximum number of concurrent connections.
+         *
+         * @param ram_mb Available system memory, in megabytes.
+         * @param max_conn Maximum number of simultaneous client connections.
+         * @return Calculated request-body limit in bytes.
+         */
+        static int compute_max_body_size(int ram_mb, std::uint64_t max_conn);
+
+        /**
+         * @brief Calculates the maximum allowed HTTP request-header size.
+         *
+         * Derives a per-request header limit from the available memory and the
+         * configured maximum number of concurrent connections.
+         *
+         * @param ram_mb Available system memory, in megabytes.
+         * @param max_conn Maximum number of simultaneous client connections.
+         * @return Calculated request-header limit in bytes.
+         */
+        static int compute_max_header_size(int ram_mb, std::uint64_t max_conn);
+
+    protected:
 
         /**
          * @brief Releases a reserved connection slot automatically on scope exit.
@@ -252,7 +282,69 @@ namespace brazier {
             std::condition_variable& cv_;
         };
 
+        /**
+         * @brief Prepares protocol-specific resources before opening listeners.
+         *
+         * Provides an initialization hook for protocol implementations derived
+         * from HttpServer. A derived server can use it to configure resources
+         * required by its protocol before the TCP listeners begin accepting
+         * connections. HttpsServer, for example, uses this stage to prepare
+         * its TLS configuration.
+         */
+        virtual void prepare_protocol();
 
+        /**
+         * @brief Returns the name of the protocol served by this instance.
+         * @return Null-terminated protocol name.
+         */
+        virtual const char* protocol_name() const noexcept;
+
+        /**
+         * @brief Handles one accepted client connection at the protocol level.
+         *
+         * Protocol-specific hook invoked by handle_connection() after the
+         * connection slot is reserved and TCP socket options are applied.
+         * The base implementation processes plain HTTP traffic via
+         * process_requests() and then shuts down the socket. Derived
+         * implementations can wrap the socket with a protocol layer (such
+         * as TLS), perform a protocol handshake, invoke the shared HTTP
+         * loop via process_requests(), and perform protocol shutdown.
+         *
+         * @param socket Accepted TCP socket for the client connection.
+         * @return Awaitable operation that completes when the connection
+         *         handler finishes or the connection is closed.
+         */
+        virtual net::awaitable<void> serve_client(tcp::socket socket);
+
+        /**
+         * @brief Adds protocol-specific response headers.
+         *
+         * Called by process_requests() before each response is written to
+         * the stream. The base implementation does nothing. Derived classes
+         * can override this hook to add headers specific to their protocol,
+         * such as Strict-Transport-Security on HTTPS responses.
+         *
+         * @param res Response under construction.
+         */
+        virtual void add_protocol_headers(http::response<http::string_body>& res) {}
+
+        /**
+         * @brief Runs the shared HTTP request/response loop over the given stream.
+         *
+         * Reads HTTP requests using bounded body and header sizes, dispatches
+         * them through the router, injects protocol-specific headers via
+         * add_protocol_headers(), and writes responses back to the stream.
+         * The loop continues while keep-alive is active and the server is not
+         * shutting down. An idle timer enforces keep_alive_timeout_ by closing
+         * the underlying socket. When the body or header size limits are
+         * exceeded, a 413 or 431 response is sent before the loop exits.
+         *
+         * @param stream Asynchronous stream (plain socket or TLS stream)
+         *               carrying HTTP traffic.
+         * @return Awaitable operation that completes when the loop ends.
+         */
+        template<typename Stream>
+        net::awaitable<void> process_requests(Stream& stream);
 
     public:
         /**
@@ -362,5 +454,136 @@ namespace brazier {
             return max_header_size_;
         }
     };
+
+    // ---------------------------------------------------------------------
+    // Template definition (must be visible where instantiated).
+    // ---------------------------------------------------------------------
+    template<typename Stream>
+    net::awaitable<void> HttpServer::process_requests(Stream& stream) {
+        std::optional<http::request_parser<http::string_body>> parser;
+        http::response<http::string_body> res;
+        beast::flat_buffer buffer;
+        bool keep_alive = true;
+
+        net::steady_timer idle_timer(co_await net::this_coro::executor);
+        bool timed_out = false;
+
+        auto reset_timer = [&]() {
+            idle_timer.expires_after(keep_alive_timeout_);
+            idle_timer.async_wait([&](beast::error_code ec) {
+                if (!ec) {
+                    timed_out = true;
+                    beast::error_code ignore;
+                    beast::get_lowest_layer(stream).close(ignore);
+                }
+                });
+            };
+
+        reset_timer();
+
+        while (keep_alive && !timed_out) {
+            parser.emplace();
+
+            parser->body_limit(static_cast<std::uint64_t>(max_body_size_));
+            parser->header_limit(static_cast<std::uint32_t>(max_header_size_));
+
+            beast::error_code ec;
+            co_await http::async_read(stream, buffer, *parser,
+                net::redirect_error(net::use_awaitable, ec));
+
+            if (ec == http::error::body_limit) {
+                http::response<http::string_body> err{ http::status::payload_too_large, 11 };
+
+                err.set(http::field::content_type, "text/plain");
+                err.set(http::field::connection, "close");
+                err.set(http::field::server, server_name_);
+                err.body() = "Payload too large";
+                add_protocol_headers(err);
+                err.prepare_payload();
+
+                beast::error_code write_ec;
+                co_await http::async_write(stream, err, net::redirect_error(net::use_awaitable, write_ec));
+                break;
+            }
+
+            if (ec == http::error::header_limit) {
+                http::response<http::string_body> err{ http::status::request_header_fields_too_large, 11 };
+
+                err.set(http::field::content_type, "text/plain");
+                err.set(http::field::connection, "close");
+                err.set(http::field::server, server_name_);
+                err.body() = "Header too large";
+                add_protocol_headers(err);
+                err.prepare_payload();
+
+                beast::error_code write_ec;
+                co_await http::async_write(stream, err, net::redirect_error(net::use_awaitable, write_ec));
+                break;
+            }
+
+            if (ec == http::error::end_of_stream)
+                break;
+
+            if (ec)
+                break;
+
+            reset_timer();
+
+            http::request<http::string_body> req = parser->release();
+            total_requests_.fetch_add(1, std::memory_order_relaxed);
+            keep_alive = req.keep_alive();
+
+            res.clear();
+            res.version(req.version());
+            res.keep_alive(keep_alive);
+            res.set(http::field::server, server_name_);
+
+            try {
+                co_await router_.handle_request(req, res);
+            }
+            catch (const std::exception& e) {
+                Logger::log(std::string(protocol_name()) + " router error: " + std::string(e.what()), "ERROR");
+
+                res.result(http::status::internal_server_error);
+
+                res.set(http::field::content_type, "application/json");
+
+                res.body() = R"({"error":"internal server error"})";
+
+                keep_alive = false;
+            }
+
+            if (shutting_down_.load(std::memory_order_acquire)) {
+                keep_alive = false;
+                res.keep_alive(false);
+            }
+
+            res.keep_alive(keep_alive);
+            res.set(http::field::connection, keep_alive ? "keep-alive" : "close");
+            add_protocol_headers(res);
+
+            if (res.body().empty() && res.count(http::field::content_length) == 0) {
+                res.content_length(0);
+            }
+            else if (!res.body().empty() && res.count(http::field::content_length) == 0) {
+                res.content_length(res.body().size());
+            }
+
+            res.prepare_payload();
+
+            ec.clear();
+            co_await http::async_write(stream, res, net::redirect_error(net::use_awaitable, ec));
+
+            if (ec)
+                break;
+
+            buffer.consume(buffer.size());
+
+            if (!keep_alive)
+                break;
+        }
+
+        idle_timer.cancel();
+    }
 
 }

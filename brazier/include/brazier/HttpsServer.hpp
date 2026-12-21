@@ -131,9 +131,6 @@ namespace brazier {
         /** @brief Whether Strict-Transport-Security is added to responses. */
         bool hsts_enabled_ = true;
 
-        /** @brief Preformatted static response headers. */
-        std::string static_headers_;
-
         /**
          * @brief Reference to the application's global configuration manager.
          *
@@ -141,7 +138,6 @@ namespace brazier {
          * initialization and configuration reloads.
          */
         ConfigManager& config = ConfigManager::getGlobal();
-
 
     public:
         /**
@@ -206,26 +202,16 @@ namespace brazier {
         * active context remains in use.
         */
         bool reloadTls(const TlsConfig& new_tls);
-        /**
-        * @brief Loads configuration, prepares TLS, and binds the HTTPS listener.
-        * @return True if initialization succeeds; false if an exception prevents initialization.
-        *
-        * Loads common response settings, TLS settings and connection limits,
-        * configures the SSL context, then creates the worker I/O contexts,
-        * work guards and HTTPS acceptors. Initialization errors are logged
-        * and reported through the return value.
-        */
-        bool initialize() override;
 
     protected:
-
 
         /**
          * @brief Prepares the HTTPS-specific resources before opening listeners.
          *
-         * Creates or prepares the TLS context using the current TLS settings.
-         * The base server calls this hook as part of initialization so the
-         * HTTPS acceptors are not started before TLS is ready.
+         * Loads TLS settings, configures the SSL context, and reads HSTS
+         * options. Common HTTP settings and connection limits are loaded by
+         * the base prepare_protocol(), which this override invokes before
+         * applying its own protocol-specific configuration.
          */
         void prepare_protocol() override;
 
@@ -246,14 +232,31 @@ namespace brazier {
          * Uses the accepted TCP socket to establish a TLS session, then reads
          * and processes the HTTP traffic carried by that encrypted connection.
          * The operation is asynchronous and completes when the connection
-         * handler finishes or the connection is closed.
+         * handler finishes or the connection is closed. The shared HTTP
+         * request/response loop is executed by the base class via
+         * process_requests(); this override is only responsible for TLS
+         * handshake, invoking that loop, and performing TLS shutdown.
          *
          * @param socket Accepted TCP socket for the client connection; ownership
          *               is transferred to this coroutine.
          * @return Awaitable operation representing the lifetime of the
          *         connection handler.
          */
-        net::awaitable<void> handle_connection(tcp::socket socket) override;
+        net::awaitable<void> serve_client(tcp::socket socket) override;
+
+        /**
+         * @brief Adds HSTS header to HTTPS responses.
+         *
+         * When Strict-Transport-Security is enabled via configuration, the
+         * configured HSTS header value is attached to every response produced
+         * by the shared request loop.
+         *
+         * @param res Response under construction.
+         */
+        void add_protocol_headers(http::response<http::string_body>& res) override {
+            if (hsts_enabled_)
+                res.set(http::field::strict_transport_security, hsts_header_);
+        }
 
     private:
         /**
@@ -323,49 +326,6 @@ namespace brazier {
          * @return Shared pointer to the active OpenSSL TLS context.
          */
         std::shared_ptr<ssl::context> get_ssl_ctx();
-
-        /**
-         * @brief Loads common HTTP/server settings from the global configuration.
-         *
-         * Reads shared settings that belong to the HTTP server layer rather
-         * than to TLS itself, such as response-related options used by the
-         * HTTPS implementation.
-         */
-        void load_common_config_from_global();
-
-        /**
-         * @brief Loads request-size limits or calculates suitable defaults.
-         *
-         * Updates the maximum accepted HTTP body and header sizes using the
-         * configured values when available. When limits need to be derived,
-         * the calculation helpers use system memory and the maximum
-         * simultaneous connection count.
-         */
-        void load_limits_from_config();
-
-        /**
-         * @brief Calculates the maximum allowed HTTP request-body size.
-         *
-         * Derives a per-request body limit from the available memory and the
-         * configured maximum number of concurrent connections.
-         *
-         * @param ram_mb Available system memory, in megabytes.
-         * @param max_conn Maximum number of simultaneous client connections.
-         * @return Calculated request-body limit in bytes.
-         */
-        static int compute_max_body_size(int ram_mb, std::uint64_t max_conn);
-
-        /**
-         * @brief Calculates the maximum allowed HTTP request-header size.
-         *
-         * Derives a per-request header limit from the available memory and the
-         * configured maximum number of concurrent connections.
-         *
-         * @param ram_mb Available system memory, in megabytes.
-         * @param max_conn Maximum number of simultaneous client connections.
-         * @return Calculated request-header limit in bytes.
-         */
-        static int compute_max_header_size(int ram_mb, std::uint64_t max_conn);
     };
 
 }
