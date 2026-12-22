@@ -66,8 +66,7 @@ namespace brazier {
          * @throws boost::system::system_error If the default trust paths cannot
          * be loaded.
          */
-        TlsClient(net::any_io_executor ex, std::string host, std::uint16_t port,
-            Timeouts timeouts = {});
+        TlsClient(net::any_io_executor ex, std::string host, std::uint16_t port, Timeouts timeouts = {});
 
         /**
          * @brief Loads an additional CA file for peer certificate verification.
@@ -146,16 +145,6 @@ namespace brazier {
 
         /** @brief Closes the active connection and discards buffered data. */
         void close() noexcept;
-
-        /** @brief Implementation of connect(), executed on ex_. */
-        awaitable<void> connect_impl();
-
-        /** @brief Implementation of send_raw(), executed on ex_. */
-        awaitable<void> send_raw_impl(std::string data);
-
-        /** @brief Implementation of read_response(), executed on ex_. */
-        awaitable<http::response<http::string_body>>
-        read_response_impl();
     };
 
 }

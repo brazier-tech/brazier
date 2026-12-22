@@ -42,7 +42,12 @@ awaitable<void> TcpClient::send_raw(std::string data) {
     if (!socket_.is_open())
         throw std::runtime_error("Socket is not connected");
 
+    net::steady_timer timer(ex_);
+
+    timer.expires_after(timeouts_.send);
     co_await net::async_write(socket_, net::buffer(data), net::use_awaitable);
+
+    timer.cancel();
 
     co_return;
 }

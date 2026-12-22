@@ -7,10 +7,11 @@
  */
 
 #include "../../include/brazier/net/TlsClient.hpp"
+#include <boost/asio/ssl/host_name_verification.hpp>
 
 using namespace brazier;
 
-TlsClient::TlsClient(net::any_io_executor ex, std::string host, unsigned short port) : ex_(std::move(ex)), host_(std::move(host)), port_(port) {
+TlsClient::TlsClient(net::any_io_executor ex, std::string host, unsigned short port, Timeouts timeouts) : ex_(std::move(ex)), host_(std::move(host)), port_(port), timeouts_(timeouts) {
     ctx_.set_default_verify_paths();
     ctx_.set_verify_mode(ssl::verify_peer);
     ctx_.set_verify_callback(ssl::host_name_verification(host_));
@@ -43,6 +44,7 @@ awaitable<void> TlsClient::connect()
 
     auto results = co_await resolver.async_resolve(host_, std::to_string(port_), net::use_awaitable);
 
+    beast::get_lowest_layer(*stream).expires_after(timeouts_.connect);
     co_await beast::get_lowest_layer(*stream).async_connect(results, net::use_awaitable);
 
     co_await stream->async_handshake(ssl::stream_base::client, net::use_awaitable);
@@ -54,7 +56,7 @@ awaitable<void> TlsClient::send_raw(std::string data) {
     if (!stream_)
         throw std::runtime_error("TLS stream is not initialized");
 
-    beast::get_lowest_layer(*stream_).expires_after(kSocketTimeoutSec);
+    beast::get_lowest_layer(*stream_).expires_after(timeouts_.send);
 
     co_await net::async_write(*stream_, net::buffer(data), net::use_awaitable);
 
@@ -62,11 +64,11 @@ awaitable<void> TlsClient::send_raw(std::string data) {
 }
 
 awaitable<http::response<http::string_body>>
-TlsClient::read_response(std::chrono::milliseconds timeout) {
+TlsClient::read_response() {
     if (!stream_)
         throw std::runtime_error("Socket is not connected");
 
-    beast::get_lowest_layer(*stream_).expires_after(timeout);
+    beast::get_lowest_layer(*stream_).expires_after(timeouts_.read);
 
     http::response<http::string_body> res;
 
