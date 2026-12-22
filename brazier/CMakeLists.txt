@@ -218,10 +218,16 @@ install(
     DESTINATION share/brazier-core
 )
 
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/config.json")
+    configure_file(config.json config.json COPYONLY)
+endif()
+
 option(BUILD_TESTS "Build tests" ON)
 
 if(BUILD_TESTS)
     message(STATUS "Building tests")
+
+    configure_file(config_test.json config_test.json COPYONLY)
 
     find_package(GTest CONFIG REQUIRED)
 
