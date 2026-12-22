@@ -21,15 +21,15 @@ namespace brazier {
      */
     struct Timeouts {
         /** @brief Maximum duration of DNS resolution and TCP connection establishment. */
-        std::chrono::duration<std::uint64_t, std::milli> connect{5000};
+        std::chrono::milliseconds connect{5000};
 
         /** @brief Maximum duration of the TLS handshake. */
-        std::chrono::duration<std::uint64_t, std::milli> handshake{5000};
+        std::chrono::milliseconds handshake{5000};
 
         /** @brief Maximum duration of one send operation. */
-        std::chrono::duration<std::uint64_t, std::milli> send{5000};
+        std::chrono::milliseconds send{5000};
 
         /** @brief Maximum duration of one HTTP response read. */
-        std::chrono::duration<std::uint64_t, std::milli> read{5000};
+        std::chrono::milliseconds read{5000};
     };
 }

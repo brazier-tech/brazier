@@ -10,7 +10,10 @@
 
 using namespace brazier;
 
-TcpClient::TcpClient(net::any_io_executor ex, std::string host, uint16_t port, Timeouts timeouts): timeouts_(timeouts), ex_(std::move(ex)), host_(std::move(host)), port_(port), socket_(ex_) {}
+TcpClient::TcpClient(net::any_io_executor ex, std::string host, uint16_t port, Timeouts timeouts): timeouts_(timeouts), ex_(std::move(ex)), host_(std::move(host)), port_(port), socket_(ex_) {
+    if (timeouts.connect < std::chrono::milliseconds::zero() || timeouts.handshake < std::chrono::milliseconds::zero() || timeouts.send < std::chrono::milliseconds::zero() || timeouts.read < std::chrono::milliseconds::zero())
+        throw std::invalid_argument("TCP/TLS timeouts must be non-negative");
+}
 
 awaitable<void> TcpClient::connect() {
     tcp::resolver resolver(ex_);

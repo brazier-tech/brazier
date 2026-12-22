@@ -15,6 +15,9 @@ TlsClient::TlsClient(net::any_io_executor ex, std::string host, unsigned short p
     ctx_.set_default_verify_paths();
     ctx_.set_verify_mode(ssl::verify_peer);
     ctx_.set_verify_callback(ssl::host_name_verification(host_));
+
+    if (timeouts.connect < std::chrono::milliseconds::zero() || timeouts.handshake < std::chrono::milliseconds::zero() || timeouts.send < std::chrono::milliseconds::zero() || timeouts.read < std::chrono::milliseconds::zero())
+        throw std::invalid_argument("TCP/TLS timeouts must be non-negative");
 }
 
 void TlsClient::set_ca(const std::string& ca_file) {
