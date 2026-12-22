@@ -311,10 +311,7 @@ namespace brazier {
          * @param cert_pem Certificate-chain data in PEM format.
          * @param key_pem Private-key data in PEM format.
          */
-        void load_cert_from_memory(
-            ssl::context& ctx,
-            const std::string& cert_pem,
-            const std::string& key_pem);
+        void load_cert_from_memory(ssl::context& ctx, const std::string& cert_pem, const std::string& key_pem);
 
         /**
          * @brief Returns the currently active TLS context.

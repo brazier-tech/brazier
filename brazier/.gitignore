@@ -11,3 +11,5 @@ certs/
 stress_logs/
 *.pem
 vcpkg-configuration.json
+CMakeFiles/
+CMakeCache.txt

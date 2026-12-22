@@ -32,9 +32,13 @@ namespace brazier {
         hsts_header_ = config.get("https_server.hsts.header", std::string("max-age=31536000"));
     }
 
-    const char* HttpsServer::protocol_name() const noexcept
-    {
+    const char* HttpsServer::protocol_name() const noexcept {
         return "HTTPS";
+    }
+
+    void HttpsServer::setTlsConfig(const TlsConfig& tls) {
+        tls_ = tls;
+        tls_config_from_user_ = true;
     }
 
     void HttpsServer::load_tls_config_from_global() {
@@ -47,8 +51,9 @@ namespace brazier {
         tls_.key_file = config.get("https_server.tls.key_file", std::string("server.key"));
         tls_.ca_file = config.get("https_server.tls.ca_file", std::string(""));
         tls_.handshake_timeout = std::chrono::seconds(config.get("https_server.tls.handshake_timeout", 15));
-
+        tls_.key_file = config.get("https_server.tls.key_file", std::string("server.key"));
         tls_.conf.clear();
+
         try {
             json conf = config.getJson("https_server.tls.conf");
 
@@ -69,5 +74,4 @@ namespace brazier {
             Logger::log("https_server.tls.conf not loaded: " + std::string(e.what()), "WARNING");
         }
     }
-
 }
