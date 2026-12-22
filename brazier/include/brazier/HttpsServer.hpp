@@ -315,9 +315,7 @@ namespace brazier {
          * @param cert_pem PEM-encoded leaf certificate followed by any chain certificates.
          * @param key_pem PEM-encoded private key matching the leaf certificate.
          */
-        void load_cert_from_memory(ssl::context& ctx,
-            const std::string& cert_pem,
-            const std::string& key_pem);
+        void load_cert_from_memory(ssl::context& ctx, const std::string& cert_pem, const std::string& key_pem);
 
         /** @brief Returns a shared pointer to the current TLS context under a shared lock. */
         std::shared_ptr<ssl::context> get_ssl_ctx();
