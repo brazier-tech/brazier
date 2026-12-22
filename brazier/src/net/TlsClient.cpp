@@ -31,7 +31,7 @@ void TlsClient::set_client_cert(const std::string& cert_file, const std::string&
     ctx_.use_private_key_file(key_file, ssl::context::pem);
 }
 
-awaitable<void> TlsClient::connect(){
+awaitable<void> TlsClient::connect() {
     auto stream = std::make_unique<ssl::stream<beast::tcp_stream>>(ex_, ctx_);
 
     boost::system::error_code ec;
