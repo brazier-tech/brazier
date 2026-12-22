@@ -463,9 +463,11 @@ namespace brazier {
         std::optional<http::request_parser<http::string_body>> parser;
         http::response<http::string_body> res;
         beast::flat_buffer buffer;
+
         bool keep_alive = true;
 
         net::steady_timer idle_timer(co_await net::this_coro::executor);
+
         bool timed_out = false;
 
         auto reset_timer = [&]() {

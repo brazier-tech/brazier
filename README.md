@@ -147,17 +147,18 @@ To initialize the global configuration manager, you need to run `ConfigManager::
 
 ```cpp
 #include <brazier/vendor/ConfigManager.hpp>
+#include <brazier/Core>
 
 int main() {
     ConfigManager::initGlobal();
-    
+
     std::string host = ConfigManager::getGlobal().get("server.host", "127.0.0.1");
     int port = ConfigManager::getGlobal().get("server.port", 3501);
-    
-    brazier::Server server(host, port);
+
+    brazier::HttpServer server(host, port);
     server.initialize();
     server.run();
-    
+
     return 0;
 }
 ```
@@ -189,8 +190,8 @@ Each HTTP or HTTPS server owns a `Router` instance, so routes are registered wit
 
 ### 1. Router
 
-An instance-based class that stores HTTP routes and dispatches requests to matching handlers. 
-Pass the configured `Router` to a `Server` or `HttpsServer`.
+An instance-based class that stores HTTP routes and dispatches requests to matching handlers.
+Pass the configured Router to an HttpServer or HttpsServer.
 
 ### 2. Route
 
@@ -239,7 +240,7 @@ router << CORS("/api/users", userController)
        << CORS("/api/users/:id", userController));
 
 // Pass the configured router to the server
-brazier::Server server("0.0.0.0", 3501, router);
+brazier::HttpServer server("0.0.0.0", 3501, router);
 ```
 
 For example, `router.add(R(GET, "/api/users/:id", userController, getUserById));` can be used instead of `router << R(...)`.
@@ -252,9 +253,9 @@ Create a `Router` instance, register routes with it, and pass it to the `Server`
 Replace code like this:
 
 ```cpp
-R(GET, "/api/users", userController, getUsers); 
+R(GET, "/api/users", userController, getUsers);
 CORS("/api/users", userController);
-brazier::Server server("0.0.0.0", 3501);
+brazier::HttpServer server("0.0.0.0", 3501);
 ```
 
 with:
@@ -263,7 +264,7 @@ with:
 brazier::Router router;
 router.add(R(GET, "/api/users", userController, getUsers));
 router.add(CORS("/api/users", userController));
-brazier::Server server("0.0.0.0", 3501, router);
+brazier::HttpServer server("0.0.0.0", 3501, router);
 ```
 
 For HTTPS, pass the router to `HttpsServer` as well. 
@@ -480,10 +481,7 @@ int main() {
 
         return 0;
     }
-    catch (const std::exception& e) {
-        std::cerr << "Fatal error: " << e.what() << std::endl;
-        return 1;
-    }
+    ...
 }
 ```
 
@@ -658,8 +656,8 @@ owns its io_context.
 The startup log tells you exactly what happened:
 
 ```
-[SUCCESS] HTTPS server initialized on 0.0.0.0:8443 [TLS, io_contexts=12, acceptors=1, dispatch=round-robin, SO_REUSEPORT=no, TCP_DEFER_ACCEPT=no]
-[INFO] Starting 12 io_context(s) over 12 thread(s), dispatch=round-robin
+[SUCCESS] HTTPS Server initialized on 0.0.0.0:8443 [io_contexts=12, acceptors=1, dispatch=round-robin]
+[INFO] Starting 12 io_context(s) over 12 thread(s)
 ```
 
 ### Mutual TLS (mTLS)
@@ -701,7 +699,7 @@ For every response, `HttpsServer` sets:
 | `Strict-Transport-Security`| `max-age=31536000` (configurable) | HSTS — tells browsers to use HTTPS for a year |
 | `Connection`               | `keep-alive` or `close`        | Matches the request |
 
-Configure via `http.server_name`, `http.hsts_enabled`, and `http.hsts_header`.
+Configure via protocol.server_name, https_server.hsts.enabled, and https_server.hsts.header.
 You don't need to set these in your controllers.
 
 ### Lifecycle and timeouts
@@ -709,7 +707,7 @@ You don't need to set these in your controllers.
 | Phase                    | Timeout | Config key |
 |--------------------------|---------|------------|
 | TLS handshake            | 15 s    | `https_server.tls.handshake_timeout` |
-| Idle keep-alive          | 60 s    | `http.keep_alive_timeout` (or legacy `keep-alive-timeout`) |
+| Idle keep-alive          | 60 s    | `protocol.keep_alive_timeout|
 | Graceful TLS shutdown    | 5 s     | — |
 | Graceful server shutdown | 10 s    | — |
 
@@ -2017,4 +2015,134 @@ private:
         )";
     }
 };
+```
+
+### 8. How the server works
+
+#### Lifecycle
+
+```
+server.initialize()
+  ├─ Logger::init("debug.log")
+  ├─ Logger::registerSignalHandlers()
+  ├─ load filesystem.drivers → StorageManager
+  ├─ prepare_protocol()                       [virtual]
+  │    ├─ HTTP : load_common_config_from_global()
+  │    │          load_limits_from_config()
+  │    └─ HTTPS: load_tls_config_from_global()
+  │              configure_tls()
+  │              HttpServer::prepare_protocol()
+  │              load HSTS
+  ├─ create io_contexts_ (N = platform::get_thread_count())
+  │    + work_guards_ (one per io_context)
+  ├─ open_listeners()      [acceptors, bind, listen; SO_REUSEPORT on POSIX, 1 acceptor on Windows]
+  └─ initializeConnections() [Queue::connect, Cache::connect]
+
+server.run()
+  ├─ co_spawn accept_loop / accept_and_dispatch
+  ├─ spawn threads_ — each runs io_context::run()
+  ├─ wait loop — STATS log every 10 s
+  │    exits on shutdown_flag_
+  ├─ close acceptors (net::post)
+  ├─ wait up to 10 s for pending_accept_operations_ == 0 && connection_count_ == 0
+  ├─ reset work_guards_, io->stop()
+  └─ join threads_
+```
+
+#### Accept path
+
+- `open_listeners()` creates `acceptors_.size()` acceptors. On POSIX with `SO_REUSEPORT`,
+  there is one acceptor per `io_context`. On Windows, one acceptor, and the accept loop
+  distributes sockets round-robin across worker contexts (`accept_and_dispatch`).
+- After `async_accept`, the accept loop performs a CAS on `connection_count_` to reserve a
+  slot. If `connection_count_ >= max_connections_`, the socket is closed and the accept loop
+  continues.
+- On success, `handle_connection(std::move(socket))` is spawned with `net::detached`.
+
+#### Per-connection flow
+
+`HttpServer::handle_connection(tcp::socket)` is the shared entry:
+
+1. `ConnectionSlotGuard slot_guard(connection_count_, shutdown_mutex_, shutdown_cv_)` — RAII,
+   decrements `connection_count_` on exit and notifies `shutdown_cv_`.
+2. TCP options: `tcp::no_delay(true)`, `socket_base::keep_alive(true)`.
+3. `co_await serve_client(std::move(socket))` — virtual hook.
+4. `catch` blocks: `system_error` (with noise filter for `connection_reset`, `eof`,
+   `operation_aborted`, `broken_pipe`), `std::exception`, `...` — all log via
+   `protocol_name()`.
+
+`serve_client` for HTTP:
+- `co_await process_requests(socket)` → `socket.shutdown(shutdown_send)` → `close`.
+
+`serve_client` for HTTPS:
+- `ssl::stream<tcp::socket>` using `get_ssl_ctx()` (shared-lock on `ssl_ctx_mutex_`).
+- `async_handshake(server)` with `steady_timer` bound to `tls_.handshake_timeout`.
+- On handshake error: log at `WARNING`, `co_return`.
+- `co_await process_requests(stream)`.
+- `async_shutdown` with 2 s timer, then `shutdown_both` + `close` on the lowest layer.
+
+#### Request loop (`process_requests<Stream>`)
+
+```
+idle_timer(keep_alive_timeout_) → close lowest layer on fire
+
+loop:
+  parser.emplace()
+  parser->body_limit(max_body_size_)        ← enforced on both HTTP and HTTPS
+  parser->header_limit(max_header_size_)
+  async_read(stream, buffer, *parser)
+    ├─ body_limit      → 413 Payload Too Large + add_protocol_headers + break
+    ├─ header_limit    → 431 Request Header Fields Too Large + add_protocol_headers + break
+    ├─ end_of_stream   → break
+    └─ any error       → break
+
+  reset_timer()
+  req = parser->release()
+  total_requests_++
+  keep_alive = req.keep_alive()
+
+  res.clear()
+  res.version(req.version())
+  res.keep_alive(keep_alive)
+  res.set(http::field::server, server_name_)
+  try { router_.handle_request(req, res) }
+  catch { 500 + {"error":"internal server error"}; keep_alive = false }
+
+  if shutting_down_ : keep_alive = false
+  res.keep_alive(keep_alive)
+  res.set(http::field::connection, keep_alive ? "keep-alive" : "close")
+  add_protocol_headers(res)        ← HTTPS adds Strict-Transport-Security here
+  content_length / prepare_payload
+  async_write(stream, res)
+  buffer.consume()
+  if !keep_alive : break
+```
+
+#### Graceful shutdown
+
+- `stop()` sets `shutting_down_` (atomic, acq_rel) and `shutdown_flag_` (via stats mutex),
+  then notifies `stats_cv_`. Second call is a no-op (atomic exchange).
+- The wait loop wakes, closes all acceptors, then waits up to 10 s for
+  `pending_accept_operations_ == 0 && connection_count_ == 0`.
+- Any connection still alive at that point is force-closed when `io_context::stop()` runs.
+- `ConnectionSlotGuard`'s destructor holds `shutdown_mutex_` while calling `notify_all()` on
+  `shutdown_cv_` — so the drain wait never misses the last release.
+
+#### Limits (both protocols)
+
+`load_limits_from_config()` runs once per server (HTTP or HTTPS), from
+`HttpServer::prepare_protocol()`. Precedence:
+
+1. `protocol.max_*_testing` — test-only overrides.
+2. `protocol.max_*` — explicit values from config.
+3. Auto-derivation — `max_connections = fd_limit × 0.8`,
+   `max_body_size = (RAM × 25%) / max_connections` clamped to `[64 KB, 16 MB]`,
+   `max_header_size = (RAM × 1%) / max_connections` clamped to `[4 KB, 32 KB]`.
+
+The resulting numbers are logged once per server at `INFO` (or `WARNING` with a `[TESTING]`
+prefix when an override is active):
+
+```
+[INFO] HTTP limits: max_connections=13107, max_body=319KB, max_header=12KB (RAM=16344MB)
+[WARNING] [TESTING] HTTPS limits: max_connections=100, max_body=1024KB, max_header=8KB (RAM=16344MB)
 ```
