@@ -46,7 +46,6 @@ int brazier::HttpsServer::compute_max_header_size(int ram_mb, int max_conn) {
 
 void brazier::HttpsServer::load_common_config_from_global() {
     keep_alive_timeout_ = std::chrono::seconds(ConfigManager::getGlobal().get("protocol.keep_alive_timeout", 60));
-
     server_name_ = ConfigManager::getGlobal().get("protocol.server_name", std::string("brazier"));
 
     hsts_enabled_ = ConfigManager::getGlobal().get("https_server.hsts.enabled", true);
@@ -61,7 +60,8 @@ void brazier::HttpsServer::load_common_config_from_global() {
 }
 
 void brazier::HttpsServer::load_tls_config_from_global() {
-    if (tls_config_from_user_) return;
+    if (tls_config_from_user_)
+        return;
 
     tls_.cert_pem = ConfigManager::getGlobal().get("https_server.tls.cert_pem", std::string(""));
     tls_.key_pem = ConfigManager::getGlobal().get("https_server.tls.key_pem", std::string(""));
@@ -77,6 +77,7 @@ void brazier::HttpsServer::load_tls_config_from_global() {
 
     try {
         json conf = ConfigManager::getGlobal().getJson("https_server.tls.conf");
+
         if (conf.is_array()) {
             for (const auto& item : conf) {
                 if (!item.is_array() || item.empty() || item.size() > 2) {

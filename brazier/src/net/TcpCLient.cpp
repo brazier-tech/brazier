@@ -27,14 +27,16 @@ awaitable<void> TcpClient::connect() {
             socket_.close(ignored);
             resolver.cancel();
         }
-        });
+    });
 
     try {
         auto results = co_await resolver.async_resolve(host_, std::to_string(port_), net::use_awaitable);
+
         co_await net::async_connect(socket_, results, net::use_awaitable);
     }
     catch (...) {
         timer.cancel();
+
         throw;
     }
 
@@ -68,7 +70,7 @@ TcpClient::read_response() {
             boost::system::error_code ignored;
             socket_.close(ignored);
         }
-        });
+    });
 
     http::response<http::string_body> res;
 
