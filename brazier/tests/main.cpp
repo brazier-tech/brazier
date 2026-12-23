@@ -17,6 +17,7 @@ std::thread g_https_server_thread;
 
 int port_global;
 std::string host_global;
+
 int https_port_global;
 std::string https_host_global;
 
@@ -56,24 +57,19 @@ namespace {
             try {
                 boost::asio::io_context io;
 
-                boost::asio::ssl::context ctx(
-                    boost::asio::ssl::context::tls_client);
+                boost::asio::ssl::context ctx(boost::asio::ssl::context::tls_client);
 
                 ctx.set_verify_mode(boost::asio::ssl::verify_none);
 
-                boost::asio::ssl::stream<
-                    boost::asio::ip::tcp::socket> stream(io, ctx);
+                boost::asio::ssl::stream<boost::asio::ip::tcp::socket> stream(io, ctx);
 
                 boost::asio::ip::tcp::resolver resolver(io);
 
-                auto endpoints = resolver.resolve(
-                    host, std::to_string(port));
+                auto endpoints = resolver.resolve(host, std::to_string(port));
 
-                boost::asio::connect(
-                    stream.next_layer(), endpoints);
+                boost::asio::connect(stream.next_layer(), endpoints);
 
-                stream.handshake(
-                    boost::asio::ssl::stream_base::client);
+                stream.handshake(boost::asio::ssl::stream_base::client);
 
                 boost::system::error_code ec;
                 stream.next_layer().close(ec);
@@ -112,8 +108,7 @@ int main(int argc, char** argv) {
         https_port_global = brazier::ConfigManager::getGlobal().get<int>("https_server.port", 8443);
 
 
-        if (port_global == https_port_global &&
-            host_global == https_host_global) {
+        if (port_global == https_port_global && host_global == https_host_global) {
             
             throw std::runtime_error("HTTP and HTTPS are configured to use the same address and port");
         }
@@ -148,6 +143,7 @@ int main(int argc, char** argv) {
 
         if (kStartHttpsServer) {
             g_test_https_server = std::make_shared<brazier::HttpsServer>(https_host_global, https_port_global);
+
             g_https_server_thread = std::thread([]() {
                 try {
                     if (!g_test_https_server->initialize()) {

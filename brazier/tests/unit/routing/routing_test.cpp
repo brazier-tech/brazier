@@ -343,9 +343,9 @@ TEST_F(RoutingTest, PostWithBody) {
     client.set_timeout(std::chrono::seconds(5));
 
     nlohmann::json request_body = {
-        { "name", "Test User" },
-        { "age", 25 },
-        { "email", "test@example.com" }
+        {"name", "Test User"},
+        {"age", 25},
+        {"email", "test@example.com"}
     };
 
     try {

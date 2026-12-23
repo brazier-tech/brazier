@@ -10,13 +10,13 @@
 
 namespace brazier {
 
-    HttpsServer::HttpsServer(const std::string& host, unsigned short port) : HttpServer(host, static_cast<std::uint16_t>(port)) {}
+    HttpsServer::HttpsServer(const std::string& host, unsigned short port) : HttpServer(host, port) {}
 
-    HttpsServer::HttpsServer(const std::string& host, unsigned short port, const TlsConfig& tls) : HttpServer(host, static_cast<std::uint16_t>(port)), tls_(tls), tls_config_from_user_(true) {}
+    HttpsServer::HttpsServer(const std::string& host, unsigned short port, const TlsConfig& tls) : HttpServer(host, port), tls_(tls), tls_config_from_user_(true) {}
 
-    HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes) : HttpServer(host, static_cast<std::uint16_t>(port), std::move(routes)) {}
+    HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes) : HttpServer(host, port, std::move(routes)) {}
 
-    HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes, const TlsConfig& tls) : HttpServer(host, static_cast<std::uint16_t>(port), std::move(routes)), tls_(tls), tls_config_from_user_(true) {}
+    HttpsServer::HttpsServer(const std::string& host, unsigned short port, Router routes, const TlsConfig& tls) : HttpServer(host, port, std::move(routes)), tls_(tls), tls_config_from_user_(true) {}
 
     void HttpsServer::prepare_protocol()
     {
@@ -28,6 +28,7 @@ namespace brazier {
 
         HttpServer::prepare_protocol();
 
+        auto& config = ConfigManager::getGlobal();
         hsts_enabled_ = config.get("https_server.hsts.enabled", true);
         hsts_header_ = config.get("https_server.hsts.header", std::string("max-age=31536000"));
     }
@@ -45,13 +46,19 @@ namespace brazier {
         if (tls_config_from_user_)
             return;
 
+        auto& config = ConfigManager::getGlobal();
         tls_.cert_pem = config.get("https_server.tls.cert_pem", std::string(""));
         tls_.key_pem = config.get("https_server.tls.key_pem", std::string(""));
+
         tls_.cert_file = config.get("https_server.tls.cert_file", std::string("server.crt"));
         tls_.key_file = config.get("https_server.tls.key_file", std::string("server.key"));
         tls_.ca_file = config.get("https_server.tls.ca_file", std::string(""));
+
+        tls_.require_client_cert = config.get("https_server.tls.require_client_cert", false);
+        tls_.verify_client_cert = config.get("https_server.tls.verify_client_cert", false);
+
         tls_.handshake_timeout = std::chrono::seconds(config.get("https_server.tls.handshake_timeout", 15));
-        tls_.key_file = config.get("https_server.tls.key_file", std::string("server.key"));
+
         tls_.conf.clear();
 
         try {

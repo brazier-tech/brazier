@@ -17,7 +17,6 @@
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/detached.hpp>
 #include <boost/asio/use_awaitable.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/cancel_after.hpp>
 #include <boost/config.hpp>
 
@@ -81,8 +80,7 @@ namespace brazier {
         std::vector<std::unique_ptr<tcp::acceptor>> acceptors_;
 
         /** @brief Work guards keeping each I/O context alive until shutdown. */
-        std::vector<std::unique_ptr<
-            net::executor_work_guard<net::io_context::executor_type>>> work_guards_;
+        std::vector<std::unique_ptr<net::executor_work_guard<net::io_context::executor_type>>> work_guards_;
 
         /** @brief Worker threads executing io_context::run(). */
         std::vector<std::thread> threads_;
@@ -108,7 +106,16 @@ namespace brazier {
         /** @brief Maximum number of simultaneous client connections. */
         std::uint64_t max_connections_ = 10000;
 
-        /** @brief Idle timeout applied to keep-alive connections. */
+        /** @brief Maximum accepted request body size. */
+        int max_body_size_ = 1024 * 1024;
+
+        /** @brief Maximum accepted request header size. */
+        int max_header_size_ = 8 * 1024;
+
+        /** @brief Server header value included in HTTP responses. */
+        std::string server_name_ = "brazier";
+
+        /** @brief Idle timeout applied to keep-alive reads. */
         std::chrono::seconds keep_alive_timeout_{ 60 };
 
         /** @brief TCP port the server binds to. */
@@ -264,10 +271,13 @@ namespace brazier {
 
             /** @brief Copy construction is disabled to preserve single ownership. */
             ConnectionSlotGuard(const ConnectionSlotGuard&) = delete;
+
             /** @brief Copy assignment is disabled to preserve single ownership. */
             ConnectionSlotGuard& operator=(const ConnectionSlotGuard&) = delete;
+
             /** @brief Move construction is disabled to preserve the guard's references. */
             ConnectionSlotGuard(ConnectionSlotGuard&&) = delete;
+
             /** @brief Move assignment is disabled to preserve the guard's references. */
             ConnectionSlotGuard& operator=(ConnectionSlotGuard&&) = delete;
 
@@ -335,9 +345,11 @@ namespace brazier {
          * them through the router, injects protocol-specific headers via
          * add_protocol_headers(), and writes responses back to the stream.
          * The loop continues while keep-alive is active and the server is not
-         * shutting down. An idle timer enforces keep_alive_timeout_ by closing
-         * the underlying socket. When the body or header size limits are
-         * exceeded, a 413 or 431 response is sent before the loop exits.
+         * shutting down. Each asynchronous request read is bounded by
+         * keep_alive_timeout_; time spent handling a request or writing its
+         * response does not count toward that idle timeout. When the body or
+         * header size limits are exceeded, a 413 or 431 response is sent before
+         * the loop exits.
          *
          * @param stream Asynchronous stream (plain socket or TLS stream)
          *               carrying HTTP traffic.
@@ -347,19 +359,8 @@ namespace brazier {
         net::awaitable<void> process_requests(Stream& stream);
 
     public:
-        /**
-         * @brief Destroys the server object.
-         */
+        /** @brief Destroys the server object. */
         virtual ~HttpServer() = default;
-
-        /** @brief Maximum accepted request body size. */
-        int max_body_size_ = 1024 * 1024;
-
-        /** @brief Maximum accepted request header size. */
-        int max_header_size_ = 8 * 1024;
-
-        /** @brief Server header value included in HTTP responses. */
-        std::string server_name_ = "brazier";
 
         /**
          * @brief Constructs an HTTP server bound to the specified host and port.
@@ -424,6 +425,7 @@ namespace brazier {
          * @return Configured server port.
          */
         std::uint16_t getPort() const;
+
         /**
          * @brief Returns the local address configured for this server.
          * @return Constant reference to the configured server address.
@@ -466,24 +468,7 @@ namespace brazier {
 
         bool keep_alive = true;
 
-        net::steady_timer idle_timer(co_await net::this_coro::executor);
-
-        bool timed_out = false;
-
-        auto reset_timer = [&]() {
-            idle_timer.expires_after(keep_alive_timeout_);
-            idle_timer.async_wait([&](beast::error_code ec) {
-                if (!ec) {
-                    timed_out = true;
-                    beast::error_code ignore;
-                    beast::get_lowest_layer(stream).close(ignore);
-                }
-                });
-            };
-
-        reset_timer();
-
-        while (keep_alive && !timed_out) {
+        while (keep_alive) {
             parser.emplace();
 
             parser->body_limit(static_cast<std::uint64_t>(max_body_size_));
@@ -491,7 +476,7 @@ namespace brazier {
 
             beast::error_code ec;
             co_await http::async_read(stream, buffer, *parser,
-                net::redirect_error(net::use_awaitable, ec));
+                net::cancel_after(keep_alive_timeout_, net::redirect_error(net::use_awaitable, ec)));
 
             if (ec == http::error::body_limit) {
                 http::response<http::string_body> err{ http::status::payload_too_large, 11 };
@@ -529,13 +514,11 @@ namespace brazier {
             if (ec)
                 break;
 
-            reset_timer();
-
             http::request<http::string_body> req = parser->release();
             total_requests_.fetch_add(1, std::memory_order_relaxed);
             keep_alive = req.keep_alive();
 
-            res.clear();
+            res = {};
             res.version(req.version());
             res.keep_alive(keep_alive);
             res.set(http::field::server, server_name_);
@@ -584,8 +567,6 @@ namespace brazier {
             if (!keep_alive)
                 break;
         }
-
-        idle_timer.cancel();
     }
 
 }

@@ -116,7 +116,7 @@ namespace brazier {
         /** @brief Protects access to the active TLS context during reload. */
         std::shared_mutex ssl_ctx_mutex_;
 
-        /** @brief TLS session-ticket encryption keys. */
+        /** @brief TLS session-ticket encryption keys used by the OpenSSL context. */
         TicketKeyStore ticket_store_;
 
         /** @brief TLS configuration currently selected for the server. */
@@ -130,14 +130,6 @@ namespace brazier {
 
         /** @brief Whether Strict-Transport-Security is added to responses. */
         bool hsts_enabled_ = true;
-
-        /**
-         * @brief Reference to the application's global configuration manager.
-         *
-         * Used to read HTTPS, TLS, and shared server settings during
-         * initialization and configuration reloads.
-         */
-        ConfigManager& config = ConfigManager::getGlobal();
 
     public:
         /**

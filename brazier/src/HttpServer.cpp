@@ -228,8 +228,7 @@ namespace brazier {
 
     void HttpServer::stop() {
         if (shutting_down_.exchange(true, std::memory_order_acq_rel)) {
-            Logger::log(
-                std::string(protocol_name()) + " Server stop() ignored (already stopping/stopped)", "INFO");
+            Logger::log(std::string(protocol_name()) + " Server stop() ignored (already stopping/stopped)", "INFO");
 
             return;
         }
@@ -503,10 +502,12 @@ namespace brazier {
             }
             catch (const std::exception& e) {
                 connection_count_.fetch_sub(1, std::memory_order_acq_rel);
+
                 Logger::log("Coroutine spawn error: " + std::string(e.what()), "ERROR");
             }
             catch (...) {
                 connection_count_.fetch_sub(1, std::memory_order_acq_rel);
+
                 Logger::log("Unknown coroutine spawn error", "ERROR");
             }
         }
