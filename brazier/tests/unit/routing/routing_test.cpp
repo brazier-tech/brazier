@@ -97,10 +97,10 @@ brazier::Router BuildHttpRoutingTestRouter() {
     brazier::Router router;
     auto test_controller = std::make_shared<TestController>();
 
-    router << R(GET, "/test", test_controller, show)
-           << R(GET, "/test/json", test_controller, json_response)
-           << R(POST, "/test/echo", test_controller, echo_post)
-           << R(GET, "/test/worker-recovery", test_controller, worker_recovery);
+    router  << R(GET, "/test", test_controller, show)
+            << R(GET, "/test/json", test_controller, json_response)
+            << R(POST, "/test/echo", test_controller, echo_post)
+            << R(GET, "/test/worker-recovery", test_controller, worker_recovery);
 
     return router;
 }
@@ -141,8 +141,8 @@ bool IsServerRunning() {
 class RoutingTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
-        if (g_test_http_server) {
-            g_test_http_server->setRouter(BuildHttpRoutingTestRouter());
+        if (g_test_server) {
+            g_test_server->setRouter(BuildHttpRoutingTestRouter());
         }
 
         server_available_ = IsServerRunning();
@@ -174,9 +174,8 @@ TEST(RouterIsolationTest, RouteCollectionsAreIndependent) {
         Response response;
 
         auto result = boost::asio::co_spawn(io, router.handle_request(request, response), boost::asio::use_future);
-
+       
         io.run();
-
         result.get();
 
         return std::make_pair(response.result_int(), response.body());
@@ -191,7 +190,7 @@ TEST(RouterIsolationTest, RouteCollectionsAreIndependent) {
 TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
     boost::asio::io_context probe_io;
     tcp::acceptor probe(probe_io, tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
-
+    
     const auto isolated_port = probe.local_endpoint().port();
 
     probe.close();
@@ -203,25 +202,25 @@ TEST_F(RoutingTest, IsolatesRoutesAcrossServerInstances) {
     isolated_routes << R(GET, "/isolated", controller, isolated);
 
     struct ServerGuard {
-        std::shared_ptr<brazier::HttpServer> http_server;
+        std::shared_ptr<brazier::HttpServer> server;
         std::thread thread;
 
         ~ServerGuard() {
-            if (http_server)
-                http_server->stop();
+            if (server)
+                server->stop();
 
             if (thread.joinable())
                 thread.join();
         }
-    }
+    } 
 
-    guard{ std::make_shared<brazier::HttpServer>("127.0.0.1", isolated_port, std::move(isolated_routes)),{} };
+    guard{ std::make_shared<brazier::HttpServer>("127.0.0.1", isolated_port, std::move(isolated_routes)), {} };
 
-    ASSERT_TRUE(guard.http_server->initialize());
+    ASSERT_TRUE(guard.server->initialize());
 
-    guard.thread = std::thread([http_server = guard.http_server] {
+    guard.thread = std::thread([server = guard.server] {
         try {
-            http_server->run();
+            server->run();
         }
         catch (const std::exception& e) {
             brazier::Logger::log("Isolated HTTP test server error: " + std::string(e.what()), "ERROR");
@@ -390,7 +389,7 @@ TEST_F(RoutingTest, NotFound) {
 
 TEST_F(RoutingTest, ResponseTime) {
     std::string host = host_global;
-    std::string port = std::to_string(port_global);
+    std::string port = std::to_string(port_global); 
     std::string base_url = "http://" + host + ":" + port;
 
     brazier::HttpClient client;

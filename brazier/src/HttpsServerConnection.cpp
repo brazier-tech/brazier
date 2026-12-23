@@ -8,8 +8,6 @@
 
 #include "../include/brazier/HttpsServer.hpp"
 
-
-
 net::awaitable<void> brazier::HttpsServer::serve_client(tcp::socket socket)
 {
     auto ctx = get_ssl_ctx();
@@ -25,7 +23,7 @@ net::awaitable<void> brazier::HttpsServer::serve_client(tcp::socket socket)
                 beast::error_code ignore;
                 stream.next_layer().close(ignore);
             }
-            });
+        });
 
         beast::error_code hs_ec;
         co_await stream.async_handshake(ssl::stream_base::server, net::redirect_error(net::use_awaitable, hs_ec));
@@ -51,7 +49,7 @@ net::awaitable<void> brazier::HttpsServer::serve_client(tcp::socket socket)
                 beast::error_code ignore;
                 stream.next_layer().close(ignore);
             }
-            });
+        });
 
         beast::error_code sd_ec;
         co_await stream.async_shutdown(net::redirect_error(net::use_awaitable, sd_ec));

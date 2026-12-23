@@ -484,6 +484,7 @@ namespace brazier {
                 err.set(http::field::content_type, "text/plain");
                 err.set(http::field::connection, "close");
                 err.set(http::field::server, server_name_);
+
                 err.body() = "Payload too large";
                 add_protocol_headers(err);
                 err.prepare_payload();
@@ -499,6 +500,7 @@ namespace brazier {
                 err.set(http::field::content_type, "text/plain");
                 err.set(http::field::connection, "close");
                 err.set(http::field::server, server_name_);
+
                 err.body() = "Header too large";
                 add_protocol_headers(err);
                 err.prepare_payload();

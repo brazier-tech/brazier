@@ -281,8 +281,7 @@ namespace brazier {
             auto code = e.code();
 
             if (code != net::error::connection_reset && code != net::error::connection_aborted &&
-                code != net::error::eof && code != net::error::operation_aborted &&
-                code != net::error::broken_pipe) {
+                code != net::error::eof && code != net::error::operation_aborted && code != net::error::broken_pipe) {
                 Logger::log(std::string(protocol_name()) + " connection error: " + std::string(e.what()), "ERROR");
             }
         }
@@ -305,23 +304,26 @@ namespace brazier {
     }
 
     void HttpServer::load_common_config_from_global() {
-        keep_alive_timeout_ = std::chrono::seconds(ConfigManager::getGlobal().get("protocol.keep_alive_timeout", 60));
-        server_name_ = ConfigManager::getGlobal().get("protocol.server_name", std::string("brazier"));
+        auto& config = ConfigManager::getGlobal();
+
+        keep_alive_timeout_ = std::chrono::seconds(config.get("protocol.keep_alive_timeout", 60));
+        server_name_ = config.get("protocol.server_name", std::string("brazier"));
     }
 
     void HttpServer::load_limits_from_config() {
+        auto& config = ConfigManager::getGlobal();
         const int ram_mb = platform::get_system_memory_mb();
 
-        const int testing_conn = ConfigManager::getGlobal().get("protocol.max_connections_testing", 0);
-        const int testing_body = ConfigManager::getGlobal().get("protocol.max_body_size_testing", 0);
-        const int testing_hdr = ConfigManager::getGlobal().get("protocol.max_header_size_testing", 0);
+        const int testing_conn = config.get("protocol.max_connections_testing", 0);
+        const int testing_body = config.get("protocol.max_body_size_testing", 0);
+        const int testing_hdr = config.get("protocol.max_header_size_testing", 0);
 
         const bool testing_mode = testing_conn > 0 || testing_body > 0 || testing_hdr > 0;
 
         if (testing_conn > 0) {
             max_connections_ = testing_conn;
         }
-        else if (int value = ConfigManager::getGlobal().get("protocol.max_connections", 0); value > 0) {
+        else if (int value = config.get("protocol.max_connections", 0); value > 0) {
             max_connections_ = value;
         }
         else {
@@ -332,7 +334,7 @@ namespace brazier {
         if (testing_body > 0) {
             max_body_size_ = testing_body;
         }
-        else if (int value = ConfigManager::getGlobal().get("protocol.max_body_size", 0); value > 0) {
+        else if (int value = config.get("protocol.max_body_size", 0); value > 0) {
             max_body_size_ = value;
         }
         else {
@@ -342,20 +344,16 @@ namespace brazier {
         if (testing_hdr > 0) {
             max_header_size_ = testing_hdr;
         }
-        else if (int value = ConfigManager::getGlobal().get("protocol.max_header_size", 0); value > 0) {
+        else if (int value = config.get("protocol.max_header_size", 0); value > 0) {
             max_header_size_ = value;
         }
         else {
             max_header_size_ = compute_max_header_size(ram_mb, max_connections_);
         }
 
-        Logger::log(std::string(testing_mode ? "[TESTING] " : "") +
-            std::string(protocol_name()) +
-            " limits: max_connections=" + std::to_string(max_connections_) +
-            ", max_body=" + std::to_string(max_body_size_ / 1024) + "KB" +
-            ", max_header=" + std::to_string(max_header_size_ / 1024) + "KB" +
-            " (RAM=" + std::to_string(ram_mb) + "MB)",
-            testing_mode ? "WARNING" : "INFO");
+        Logger::log(std::string(testing_mode ? "[TESTING] " : "") + std::string(protocol_name()) + " limits: max_connections=" + std::to_string(max_connections_) +
+            ", max_body=" + std::to_string(max_body_size_ / 1024) + "KB" + ", max_header=" + std::to_string(max_header_size_ / 1024) + "KB" +
+            " (RAM=" + std::to_string(ram_mb) + "MB)", testing_mode ? "WARNING" : "INFO");
     }
 
     int HttpServer::compute_max_body_size(int ram_mb, std::uint64_t max_conn) {

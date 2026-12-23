@@ -67,10 +67,10 @@ protected:
         brazier::Router router;
         auto test_controller = std::make_shared<TcpTestController>();
 
-		if (g_test_http_server) {
+		if (g_test_server) {
 			router << R(brazier::GET, "/test-timeout", test_controller, show);
 
-			g_test_http_server->setRouter(std::move(router));
+			g_test_server->setRouter(std::move(router));
 		}
 	}
 };

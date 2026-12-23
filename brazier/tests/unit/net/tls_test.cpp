@@ -14,30 +14,12 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/use_future.hpp>
 
-#include <filesystem>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 
-std::string server_cert() {
-    for (const auto* path : {"app/certs/server.crt", "brazier/app/certs/server.crt"}) {
-        if (std::filesystem::exists(path)) {
-            return path;
-        }
-    }
-
-    throw std::runtime_error("TLS test server certificate not found");
-}
-
-std::string mtls_ca_cert() {
-    for (const auto* path : {"certs/ca.crt", "certs/certs/ca.crt"}) {
-        if (std::filesystem::exists(path)) {
-            return path;
-        }
-    }
-
-    throw std::runtime_error("TLS test CA certificate not found");
+std::string ca_cert() {
+    return brazier::ConfigManager::getGlobal().get("https_server.tls.ca_file", std::string("certs/ca.crt"));
 }
 
 class TlsClientTest : public ::testing::Test {
@@ -86,30 +68,30 @@ TEST_F(TlsClientTest, ConnectToInvalidPort) {
 }
 
 TEST_F(TlsClientTest, ConnectToValidHostAndPort) {
-	EXPECT_NO_THROW(
-		run<void>([this]() -> boost::asio::awaitable<void> {
-			auto client = make_client();
-			client.set_ca(server_cert());
-
-			co_await client.connect();
-			})
-	);
-}
-
-TEST_F(TlsClientTest, ConnectWithCaVerifiesServer) {
     EXPECT_NO_THROW(
         run<void>([this]() -> boost::asio::awaitable<void> {
             auto client = make_client();
-            client.set_ca(server_cert());
+			client.set_ca(ca_cert());
 
             co_await client.connect();
             })
     );
 }
 
-TEST_F(TlsClientTest, ConnectWithUntrustedCaFails) {
+TEST_F(TlsClientTest, ConnectWithCaVerifiesServer) {
+    EXPECT_NO_THROW(
+        run<void>([this]() -> boost::asio::awaitable<void> {
+            auto client = make_client();
+            client.set_ca(ca_cert());
+
+            co_await client.connect();
+            })
+    );
+}
+
+TEST_F(TlsClientTest, ConnectWithInvalidCaFails) {
     auto client = make_client();
-    client.set_ca(mtls_ca_cert());
+    client.set_ca("app/certs/invalid_ca.crt");
 
     EXPECT_THROW(
         run<void>([&client]() -> boost::asio::awaitable<void> {
@@ -122,7 +104,7 @@ TEST_F(TlsClientTest, SendRawData) {
     EXPECT_NO_THROW(
         run<void>([this]() -> boost::asio::awaitable<void> {
             auto client = make_client();
-            client.set_ca(server_cert());
+            client.set_ca(ca_cert());
 
             co_await client.connect();
 
@@ -137,7 +119,7 @@ TEST_F(TlsClientTest, ReadResponse) {
     auto response = run<brazier::http::response<brazier::http::string_body>>(
         [this]() -> boost::asio::awaitable<brazier::http::response<brazier::http::string_body>> {
             auto client = make_client();
-            client.set_ca(server_cert());
+            client.set_ca(ca_cert());
 
             co_await client.connect();
 
@@ -179,7 +161,7 @@ TEST_F(TlsClientTest, MultipleConnectCallsSucceed) {
     EXPECT_NO_THROW(
         run<void>([this]() -> boost::asio::awaitable<void> {
             auto client = make_client();
-            client.set_ca(server_cert());
+            client.set_ca(ca_cert());
 
             co_await client.connect();
             co_await client.connect();
@@ -197,7 +179,7 @@ TEST_F(TlsClientTest, InvalidHttpRequest) {
     EXPECT_THROW(
         run<void>([this]() -> boost::asio::awaitable<void> {
             auto client = make_client();
-            client.set_ca(server_cert());
+            client.set_ca(ca_cert());
 
             co_await client.connect();
 
@@ -213,7 +195,7 @@ TEST_F(TlsClientTest, ConnectWithWrongHostnameFails) {
         run<void>([this]() -> boost::asio::awaitable<void> {
             auto client = make_client("127.0.0.2", https_port_global);
 
-            client.set_ca(server_cert());
+            client.set_ca(ca_cert());
 
             co_await client.connect();
         }
