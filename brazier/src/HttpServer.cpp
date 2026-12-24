@@ -462,6 +462,9 @@ namespace brazier {
 
             const int idx = worker_begin + next;
 
+            if (++next == worker_count)
+                next = 0;
+
             tcp::socket socket(*io_contexts_[idx]);
 
             beast::error_code ec;
