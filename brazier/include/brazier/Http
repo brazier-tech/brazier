@@ -7,4 +7,3 @@
 #include "App/Http/Helpers/Validator.hpp"
 #include "App/Http/Middlewares/Middleware.hpp"
 #include "App/Http/Middlewares/MiddlewarePipeline.hpp"
-#include "App/Http/Middlewares/CorsMiddleware.hpp"

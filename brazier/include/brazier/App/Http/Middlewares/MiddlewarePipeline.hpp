@@ -19,7 +19,7 @@
  */
 
 #pragma once
-#include "CorsMiddleware.hpp"
+#include "Middleware.hpp"
 #include <vector>
 #include <memory>
 
