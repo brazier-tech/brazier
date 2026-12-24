@@ -460,7 +460,7 @@ namespace brazier {
             if (shutting_down_.load(std::memory_order_acquire))
                 co_return;
 
-            const int idx = worker_begin + (next++ % worker_count);
+            const int idx = worker_begin + next;
 
             tcp::socket socket(*io_contexts_[idx]);
 

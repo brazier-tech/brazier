@@ -7,6 +7,9 @@
  */
 
 #include <gtest/gtest.h>
+#include <chrono>
+#include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <chrono>
@@ -16,15 +19,29 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/use_future.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/write.hpp>
+#include <boost/beast/core.hpp>
+#include <boost/beast/http.hpp>
+#include <boost/asio/use_future.hpp>
 
 #include "../../../include/brazier/Core"
 #include "../../../include/brazier/Http"
+#include "../../../include/brazier/net/TcpClient.hpp"
 #include "main.h"
 
 namespace beast = boost::beast;
 namespace http = beast::http;
+namespace net = boost::asio;
 
 using namespace brazier;
+
+namespace {
+
+bool IsPeerClosed(const boost::system::error_code& error) {
+    return error == net::error::eof || error == net::error::connection_reset || error == net::error::connection_aborted || error == http::error::end_of_stream;
+}
+
+}
 
 class TestController : public brazier::Controller {
 public:
@@ -115,8 +132,7 @@ auto RunAsync(AsyncOp&& op) {
         boost::asio::use_future
     );
 
-    std::thread([&io_context]() { io_context.run(); }).detach();
-
+    io_context.run();
     return future.get();
 }
 
@@ -141,8 +157,8 @@ bool IsServerRunning() {
 class RoutingTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
-        if (g_test_server) {
-            g_test_server->setRouter(BuildHttpRoutingTestRouter());
+        if (test_http_server) {
+            test_http_server->setRouter(BuildHttpRoutingTestRouter());
         }
 
         server_available_ = IsServerRunning();
@@ -453,4 +469,186 @@ TEST_F(RoutingTest, MultipleRequests) {
 
     io_context.stop();
     io_thread.join();
+}
+
+TEST_F(RoutingTest, PayloadTooLarge) {
+    ASSERT_NE(test_http_server, nullptr);
+    const std::size_t limit = test_http_server->getMaxBodySize();
+    const std::size_t body_size = limit * 4;
+    const std::string request =
+        "POST /test/echo HTTP/1.1\r\n"
+        "Host: " + host_global + "\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: " + std::to_string(body_size) + "\r\n"
+        "Connection: close\r\n\r\n";
+
+    std::optional<Response> response;
+    boost::system::error_code read_error;
+    try {
+        response = RunAsync([&]() -> net::awaitable<Response> {
+            auto executor = co_await net::this_coro::executor;
+            TcpClient client(executor, host_global, static_cast<std::uint16_t>(port_global));
+            co_await client.connect();
+            co_await client.send_raw(request);
+            co_return co_await client.read_response();
+        });
+    }
+    catch (const boost::system::system_error& error) {
+        read_error = error.code();
+    }
+
+    if (response.has_value()) {
+        EXPECT_EQ(response->result_int(), 413);
+    }
+    else {
+        EXPECT_TRUE(IsPeerClosed(read_error)) << "Expected a 413 response or a closed connection; got " << read_error.message();
+    }
+}
+
+TEST_F(RoutingTest, HeaderTooLarge) {
+    ASSERT_NE(test_http_server, nullptr);
+    const std::size_t limit = test_http_server->getMaxHeaderSize();
+    const std::size_t header_size = limit * 4;
+    const std::string request = "GET /test HTTP/1.1\r\n"
+                                "Host: " + host_global + "\r\n"
+                                "X-Huge: " + std::string(header_size, 'x') + "\r\n"
+                                "Connection: close\r\n\r\n";
+
+    std::optional<Response> response;
+    boost::system::error_code read_error;
+    try {
+        response = RunAsync([&]() -> net::awaitable<Response> {
+            auto executor = co_await net::this_coro::executor;
+
+            TcpClient client(executor, host_global, static_cast<std::uint16_t>(port_global));
+
+            co_await client.connect();
+            co_await client.send_raw(request);
+
+            co_return co_await client.read_response();
+        });
+    }
+    catch (const boost::system::system_error& error) {
+        read_error = error.code();
+    }
+
+    const bool acceptable = (response.has_value() && response->result_int() >= 400 && response->result_int() < 500) || (!response.has_value() && IsPeerClosed(read_error));
+
+    EXPECT_TRUE(acceptable) << "Expected 4xx or a closed connection; got " << (response.has_value() ? response->result_int() : 0) << (read_error ? ", " + read_error.message() : "");
+}
+
+TEST_F(RoutingTest, ConnectionLimit) {
+    ASSERT_NE(test_http_server, nullptr);
+
+    const int limit = test_http_server->getMaxConnections();
+
+    if (limit <= 0 || limit > 100) {
+        GTEST_SKIP() << "max_connections=" << limit << " is not suitable. Set http.max_connections_testing to 10..100.";
+    }
+
+    net::io_context io;
+    const auto run = [&io](auto&& operation) {
+        io.restart();
+        auto future = net::co_spawn(io, std::forward<decltype(operation)>(operation), net::use_future);
+        io.run();
+
+        return future.get();
+    };
+
+    std::vector<std::unique_ptr<TcpClient>> held;
+    held.reserve(limit);
+
+    for (int i = 0; i < limit; ++i) {
+        auto client = std::make_unique<TcpClient>(io.get_executor(), host_global, static_cast<std::uint16_t>(port_global));
+
+        ASSERT_NO_THROW(run([&]() -> net::awaitable<void> {
+            co_await client->connect();
+            co_await client->send_raw("GET /test HTTP/1.1\r\nHost: " + host_global + "\r\n");
+        })) << "Connection " << i << " failed within limit " << limit;
+
+        held.push_back(std::move(client));
+    }
+
+    auto extra = std::make_unique<TcpClient>(io.get_executor(), host_global, static_cast<std::uint16_t>(port_global));
+
+    ASSERT_NO_THROW(run([&]() -> net::awaitable<void> {
+        co_await extra->connect();
+        co_await extra->send_raw( "GET /test HTTP/1.1\r\nHost: " + host_global + "\r\n" + "Connection: close\r\n\r\n");
+    }));
+
+    boost::system::error_code read_error;
+
+    try {
+        run([&]() -> net::awaitable<Response> {co_return co_await extra->read_response();});
+    }
+    catch (const boost::system::system_error& error) {
+        read_error = error.code();
+    }
+
+    EXPECT_TRUE(IsPeerClosed(read_error))<< "Server accepted connection beyond limit " << limit << "; read result: " << read_error.message();
+}
+
+TEST_F(RoutingTest, ConnectionsReleasedAfterClose) {ASSERT_NE(test_http_server, nullptr);
+    const int limit = test_http_server->getMaxConnections();
+
+    if (limit <= 0 || limit > 100) {
+        GTEST_SKIP() << "max_connections=" << limit << " is not suitable. Set http.max_connections_testing to 10..100.";
+    }
+
+    for (int i = 0; i < limit + 5; ++i) {
+        const auto response = RunAsync([&]() -> net::awaitable<Response> {
+            auto executor = co_await net::this_coro::executor;
+            TcpClient client(executor, host_global, static_cast<std::uint16_t>(port_global));
+
+            co_await client.connect();
+            co_await client.send_raw("GET /test HTTP/1.1\r\n" "Host: " + host_global + "\r\n" + "Connection: close\r\n\r\n");
+
+            co_return co_await client.read_response();
+        });
+
+        EXPECT_EQ(response.result_int(), 200) << "Iteration " << i;
+    }
+}
+
+TEST_F(RoutingTest, ConnectionsReleasedAfterProtocolError) {
+    ASSERT_NE(test_http_server, nullptr);
+
+    const int limit = test_http_server->getMaxConnections();
+
+    if (limit <= 0 || limit > 100) {
+        GTEST_SKIP() << "max_connections=" << limit << " is not suitable. Set http.max_connections_testing to 10..100.";
+    }
+
+    for (int i = 0; i < limit + 5; ++i) {
+        boost::system::error_code read_error;
+
+        try {
+            RunAsync([&]() -> net::awaitable<Response> {
+                auto executor = co_await net::this_coro::executor;
+                TcpClient client(executor, host_global, static_cast<std::uint16_t>(port_global));
+
+                co_await client.connect();
+                co_await client.send_raw("this is not an HTTP request\r\n\r\n");
+
+                co_return co_await client.read_response();
+            });
+        }
+        catch (const boost::system::system_error& error) {
+            read_error = error.code();
+        }
+
+        ASSERT_TRUE(IsPeerClosed(read_error)) << "Malformed request was not closed at iteration " << i << "; read result: " << read_error.message();
+
+        const auto response = RunAsync([&]() -> net::awaitable<Response> {
+            auto executor = co_await net::this_coro::executor;
+            TcpClient client(executor, host_global, static_cast<std::uint16_t>(port_global));
+
+            co_await client.connect();
+            co_await client.send_raw("GET /test HTTP/1.1\r\n" "Host: " + host_global + "\r\n" "Connection: close\r\n\r\n");
+
+            co_return co_await client.read_response();
+        });
+
+        EXPECT_EQ(response.result_int(), 200) << "No response after protocol error " << i;
+    }
 }

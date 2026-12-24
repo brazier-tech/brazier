@@ -185,8 +185,8 @@ bool TryConnectWithTlsVersion(int version) {
 class HttpsRoutingTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
-        if (g_test_https_server) {
-            g_test_https_server->setRouter(BuildHttpsRoutingTestRouter());
+        if (test_https_server) {
+            test_https_server->setRouter(BuildHttpsRoutingTestRouter());
         }
     }
 
@@ -414,8 +414,8 @@ TEST_F(HttpsRoutingTest, ServesExpectedCertificate) {
 }
 
 TEST_F(HttpsRoutingTest, PayloadTooLarge) {
-    ASSERT_NE(g_test_https_server, nullptr);
-    const std::size_t limit = g_test_https_server->getMaxBodySize();
+    ASSERT_NE(test_https_server, nullptr);
+    const std::size_t limit = test_https_server->getMaxBodySize();
     const std::size_t body_size = limit * 4;
 
     tls_test::TlsClient c(https_host_global, https_port_global);
@@ -442,8 +442,8 @@ TEST_F(HttpsRoutingTest, PayloadTooLarge) {
 }
 
 TEST_F(HttpsRoutingTest, HeaderTooLarge) {
-    ASSERT_NE(g_test_https_server, nullptr);
-    const std::size_t limit = g_test_https_server->getMaxHeaderSize();
+    ASSERT_NE(test_https_server, nullptr);
+    const std::size_t limit = test_https_server->getMaxHeaderSize();
     const std::size_t header_size = limit * 4;
 
     tls_test::TlsClient c(https_host_global, https_port_global);
@@ -473,8 +473,8 @@ TEST_F(HttpsRoutingTest, HeaderTooLarge) {
 }
 
 TEST_F(HttpsRoutingTest, ConnectionLimit) {
-    ASSERT_NE(g_test_https_server, nullptr);
-    const int limit = g_test_https_server->getMaxConnections();
+    ASSERT_NE(test_https_server, nullptr);
+    const int limit = test_https_server->getMaxConnections();
 
     if (limit <= 0 || limit > 100) {
         GTEST_SKIP() << "max_connections=" << limit
@@ -503,8 +503,8 @@ TEST_F(HttpsRoutingTest, ConnectionLimit) {
 }
 
 TEST_F(HttpsRoutingTest, ConnectionsReleasedAfterClose) {
-    ASSERT_NE(g_test_https_server, nullptr);
-    const int limit = g_test_https_server->getMaxConnections();
+    ASSERT_NE(test_https_server, nullptr);
+    const int limit = test_https_server->getMaxConnections();
 
     if (limit <= 0 || limit > 100) {
         GTEST_SKIP() << "max_connections=" << limit
@@ -532,8 +532,8 @@ TEST_F(HttpsRoutingTest, ConnectionsReleasedAfterClose) {
 }
 
 TEST_F(HttpsRoutingTest, ConnectionsReleasedAfterProtocolError) {
-    ASSERT_NE(g_test_https_server, nullptr);
-    const int limit = g_test_https_server->getMaxConnections();
+    ASSERT_NE(test_https_server, nullptr);
+    const int limit = test_https_server->getMaxConnections();
 
     if (limit <= 0 || limit > 100) {
         GTEST_SKIP() << "max_connections=" << limit

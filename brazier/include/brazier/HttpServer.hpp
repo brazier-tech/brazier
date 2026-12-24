@@ -457,9 +457,6 @@ namespace brazier {
         }
     };
 
-    // ---------------------------------------------------------------------
-    // Template definition (must be visible where instantiated).
-    // ---------------------------------------------------------------------
     template<typename Stream>
     net::awaitable<void> HttpServer::process_requests(Stream& stream) {
         std::optional<http::request_parser<http::string_body>> parser;

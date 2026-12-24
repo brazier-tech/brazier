@@ -8,12 +8,12 @@
 
 #include "main.h"
 
-std::shared_ptr<brazier::HttpServer>      g_test_server;
-std::shared_ptr<brazier::HttpsServer> g_test_https_server;
-std::atomic<bool> g_server_ready{ false };
-std::atomic<bool> g_https_server_ready{ false };
-std::thread g_server_thread;
-std::thread g_https_server_thread;
+std::shared_ptr<brazier::HttpServer> test_http_server;
+std::shared_ptr<brazier::HttpsServer> test_https_server;
+std::atomic<bool> server_ready{ false };
+std::atomic<bool> https_server_ready{ false };
+std::thread server_thread;
+std::thread https_server_thread;
 
 int port_global;
 std::string host_global;
@@ -34,10 +34,13 @@ namespace {
         for (int i = 0; i < max_attempts; ++i) {
             boost::system::error_code ec;
             socket.connect(endpoint, ec);
+
             if (!ec) {
                 socket.close();
+
                 return true;
             }
+
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
         }
         return false;
@@ -52,6 +55,7 @@ int main(int argc, char** argv) {
 
     try {
         testing::InitGoogleTest(&argc, argv);
+
         brazier::ConfigManager::initGlobal("config_test.json");
         brazier::ConfigManager::getGlobal().setAutoSave(false);
 
@@ -65,18 +69,21 @@ int main(int argc, char** argv) {
         https_port_global = brazier::ConfigManager::getGlobal().get<int>("https_server.port", 8443);
 
         if (kStartHttpServer) {
-            g_test_server = std::make_shared<brazier::HttpServer>(host_global, port_global);
-            g_server_thread = std::thread([]() {
+            test_http_server = std::make_shared<brazier::HttpServer>(host_global, port_global);
+
+            server_thread = std::thread([]() {
                 try {
-                    if (!g_test_server->initialize()) {
+                    if (!test_http_server->initialize()) {
                         brazier::Logger::log("Failed to init HTTP test server", "ERROR");
 
                         return;
                     }
 
-                    g_server_ready = true;
+                    server_ready = true;
+
                     brazier::Logger::log("HTTP test server initialized", "INFO");
-                    g_test_server->run();
+
+                    test_http_server->run();
                 }
                 catch (const std::exception& e) {
                     brazier::Logger::log("HTTP test server error: " + std::string(e.what()), "ERROR");
@@ -88,20 +95,23 @@ int main(int argc, char** argv) {
         }
 
         if (kStartHttpsServer) {
-            g_test_https_server = std::make_shared<brazier::HttpsServer>(https_host_global, https_port_global);
-            g_https_server_thread = std::thread([]() {
+            test_https_server = std::make_shared<brazier::HttpsServer>(https_host_global, https_port_global);
+
+            https_server_thread = std::thread([]() {
                 try {
-                    if (!g_test_https_server->initialize()) {
+                    if (!test_https_server->initialize()) {
                         brazier::Logger::log("Failed to init HTTPS test server", "ERROR");
+                            
                         return;
                     }
-                    g_https_server_ready = true;
+                    https_server_ready = true;
+
                     brazier::Logger::log("HTTPS test server initialized", "INFO");
-                    g_test_https_server->run();
+
+                    test_https_server->run();
                 }
                 catch (const std::exception& e) {
-                    brazier::Logger::log("HTTPS test server error: " +
-                        std::string(e.what()), "ERROR");
+                    brazier::Logger::log("HTTPS test server error: " + std::string(e.what()), "ERROR");
                 }
                 });
 
@@ -112,15 +122,23 @@ int main(int argc, char** argv) {
 
         int result = RUN_ALL_TESTS();
 
-        if (g_test_server)       g_test_server->stop();
-        if (g_test_https_server) g_test_https_server->stop();
-        if (g_server_thread.joinable())       g_server_thread.join();
-        if (g_https_server_thread.joinable()) g_https_server_thread.join();
+        if (test_http_server) 
+            test_http_server->stop();
+
+        if (test_https_server) 
+            test_https_server->stop();
+
+        if (server_thread.joinable())    
+            server_thread.join();
+
+        if (https_server_thread.joinable())
+            https_server_thread.join();
 
         return result;
     }
     catch (const std::exception& e) {
         brazier::Logger::log("Exception: " + std::string(e.what()), "ERROR");
+
         return -1;
     }
 }
