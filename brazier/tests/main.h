@@ -17,17 +17,17 @@
 #include "../include/brazier/Http"
 #include "../include/brazier/Engine.hpp"
 
-extern std::shared_ptr<brazier::Server> g_test_server;
-extern std::atomic<bool> g_server_ready;
-extern std::thread g_server_thread;
+extern std::shared_ptr<brazier::HttpServer> test_http_server;
+extern std::atomic<bool> server_ready;
+extern std::thread server_thread;
 
-extern std::shared_ptr<brazier::HttpsServer> g_test_https_server;
+extern std::shared_ptr<brazier::HttpsServer> test_https_server;
 
-extern int port_global;
+extern int		   port_global;
 extern std::string host_global;
 
 extern int         https_port_global;
 extern std::string https_host_global;
 
 constexpr bool kStartHttpServer = true;
-constexpr bool kStartHttpsServer = false;
+constexpr bool kStartHttpsServer = true;

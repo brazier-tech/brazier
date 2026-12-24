@@ -147,17 +147,18 @@ To initialize the global configuration manager, you need to run `ConfigManager::
 
 ```cpp
 #include <brazier/vendor/ConfigManager.hpp>
+#include <brazier/Core>
 
 int main() {
     ConfigManager::initGlobal();
-    
+
     std::string host = ConfigManager::getGlobal().get("server.host", "127.0.0.1");
     int port = ConfigManager::getGlobal().get("server.port", 3501);
-    
-    brazier::Server server(host, port);
+
+    brazier::HttpServer server(host, port);
     server.initialize();
     server.run();
-    
+
     return 0;
 }
 ```
@@ -189,8 +190,8 @@ Each HTTP or HTTPS server owns a `Router` instance, so routes are registered wit
 
 ### 1. Router
 
-An instance-based class that stores HTTP routes and dispatches requests to matching handlers. 
-Pass the configured `Router` to a `Server` or `HttpsServer`.
+An instance-based class that stores HTTP routes and dispatches requests to matching handlers.
+Pass the configured `Router` to an `HttpServer` or `HttpsServer`.
 
 ### 2. Route
 
@@ -239,7 +240,7 @@ router << CORS("/api/users", userController)
        << CORS("/api/users/:id", userController));
 
 // Pass the configured router to the server
-brazier::Server server("0.0.0.0", 3501, router);
+brazier::HttpServer server("0.0.0.0", 3501, router);
 ```
 
 For example, `router.add(R(GET, "/api/users/:id", userController, getUserById));` can be used instead of `router << R(...)`.
@@ -252,9 +253,9 @@ Create a `Router` instance, register routes with it, and pass it to the `Server`
 Replace code like this:
 
 ```cpp
-R(GET, "/api/users", userController, getUsers); 
+R(GET, "/api/users", userController, getUsers);
 CORS("/api/users", userController);
-brazier::Server server("0.0.0.0", 3501);
+brazier::HttpServer server("0.0.0.0", 3501);
 ```
 
 with:
@@ -263,7 +264,7 @@ with:
 brazier::Router router;
 router.add(R(GET, "/api/users", userController, getUsers));
 router.add(CORS("/api/users", userController));
-brazier::Server server("0.0.0.0", 3501, router);
+brazier::HttpServer server("0.0.0.0", 3501, router);
 ```
 
 For HTTPS, pass the router to `HttpsServer` as well. 
@@ -333,6 +334,36 @@ boost::asio::awaitable<void> createUser(const Request& req, Response& res, const
     co_return;
 }
 ```
+
+## Brazier HTTP Server
+
+To start an HTTP server:
+
+1. Set the server address and port in the `server` section of `config.json`.
+2. Create a `Router` and register the routes your application needs. See the [Routing System](#brazier-routing-system) section for route examples.
+3. Create the server with that router, initialize it, and run it.
+
+```cpp
+#include <brazier/Core>
+
+int main() {
+    brazier::ConfigManager::initGlobal("config.json");
+    auto& config = brazier::ConfigManager::getGlobal();
+
+    brazier::Router router;
+    // Register your routes here.
+
+    brazier::HttpServer server(
+        config.get("server.host", "127.0.0.1"),
+        config.get("server.port", 3501),
+        router);
+
+    if (!server.initialize()) return 1;
+    server.run();
+}
+```
+
+HTTP is the format used for requests and responses. By itself, it does not encrypt data sent over the network. HTTPS is HTTP protected by TLS: use it when clients connect over the internet or another network you do not trust, especially if requests contain passwords or other private data. HTTPS uses the same routes; configure its certificate and key, then use `HttpsServer` instead of `HttpServer`. You can also run both servers, for example HTTP for local traffic and HTTPS for external clients.
 
 ## Brazier HTTPS Server
 
@@ -480,10 +511,7 @@ int main() {
 
         return 0;
     }
-    catch (const std::exception& e) {
-        std::cerr << "Fatal error: " << e.what() << std::endl;
-        return 1;
-    }
+    ...
 }
 ```
 
@@ -658,8 +686,8 @@ owns its io_context.
 The startup log tells you exactly what happened:
 
 ```
-[SUCCESS] HTTPS server initialized on 0.0.0.0:8443 [TLS, io_contexts=12, acceptors=1, dispatch=round-robin, SO_REUSEPORT=no, TCP_DEFER_ACCEPT=no]
-[INFO] Starting 12 io_context(s) over 12 thread(s), dispatch=round-robin
+[SUCCESS] HTTPS Server initialized on 0.0.0.0:8443 [io_contexts=12, acceptors=1, dispatch=round-robin]
+[INFO] Starting 12 io_context(s) over 12 thread(s)
 ```
 
 ### Mutual TLS (mTLS)
@@ -701,7 +729,7 @@ For every response, `HttpsServer` sets:
 | `Strict-Transport-Security`| `max-age=31536000` (configurable) | HSTS — tells browsers to use HTTPS for a year |
 | `Connection`               | `keep-alive` or `close`        | Matches the request |
 
-Configure via `http.server_name`, `http.hsts_enabled`, and `http.hsts_header`.
+Configure via protocol.server_name, https_server.hsts.enabled, and https_server.hsts.header.
 You don't need to set these in your controllers.
 
 ### Lifecycle and timeouts
@@ -709,7 +737,7 @@ You don't need to set these in your controllers.
 | Phase                    | Timeout | Config key |
 |--------------------------|---------|------------|
 | TLS handshake            | 15 s    | `https_server.tls.handshake_timeout` |
-| Idle keep-alive          | 60 s    | `http.keep_alive_timeout` (or legacy `keep-alive-timeout`) |
+| Idle keep-alive          | 60 s    | `protocol.keep_alive_timeout|
 | Graceful TLS shutdown    | 5 s     | — |
 | Graceful server shutdown | 10 s    | — |
 

@@ -55,7 +55,7 @@ int main() {
         std::string server_host = brazier::ConfigManager::getGlobal().get("server.host", "0.0.0.0");
         int server_port = brazier::ConfigManager::getGlobal().get("server.port", 3502);
 
-        brazier::Server http_server(server_host, server_port, std::move(routes));
+        brazier::HttpServer http_server(server_host, server_port, std::move(routes));
 
         brazier::Logger::log("HTTP server: " + server_host + ":" + std::to_string(server_port), "INFO");
 
